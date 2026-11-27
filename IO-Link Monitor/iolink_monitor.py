@@ -3,9 +3,10 @@
 
   * Temperatur – Temperatursensor (z. B. autosen AT001), 1-/2-Punkt-Kalibrierung
   * Induktiv   – induktiver Sensor, frei einstellbare Dekodierung der Prozessdaten,
-                 Mehrpunkt-Abstandskalibrierung (Rohwert -> mm), Schaltausgang, Nullpunkt
+                 Mehrpunkt-Abstandskalibrierung (Rohwert -> mm), Schaltausgang, Nullpunkt;
+                 optional ein Referenzsensor (Index, z. B. Marke an der Maschinenachse)
 
-Beide Ports werden in EINER Anfrage (getdatamulti) gelesen. Live-Graph, CSV-Export.
+Alle Ports werden in EINER Anfrage (getdatamulti) gelesen. Live-Graph, CSV-Export.
 Nur Python-Standardbibliothek, laeuft auf Linux und macOS.
 
     python3 iolink_monitor.py
@@ -40,6 +41,8 @@ ap.add_argument("--master", default=None,
 ap.add_argument("--port", type=int, default=1, help="IO-Link-Port des Temperatursensors (0 = aus)")
 ap.add_argument("--induktiv-port", type=int, default=None,
                 help="IO-Link-Port des induktiven Sensors (0 = aus; Standard: aus kalibrierung_induktiv.json)")
+ap.add_argument("--ref-port", type=int, default=None,
+                help="IO-Link-Port des Referenzsensors (0 = aus; Standard: aus kalibrierung_induktiv.json)")
 ap.add_argument("--intervall", type=float, default=1.0, help="Abfrageintervall in Sekunden (im Browser aenderbar)")
 ap.add_argument("--faktor", type=float, default=0.1, help="Skalierung Rohwert -> Grad C (Temperatur)")
 ap.add_argument("--web", type=int, default=8080, help="Port der lokalen Weboberflaeche")
@@ -166,6 +169,8 @@ IND_STANDARD = {
     "dekoder": {"bitoffset": 0, "bitlaenge": 16, "signed": False, "faktor": 1.0, "einheit": "digits",
                 "schaltbit": -1},
     "kal": {"modus": "stueckweise", "punkte": [], "tara": None, "geaendert": ""},
+    # Referenzsensor (Index): nur das Schaltbit wird ausgewertet
+    "referenz": {"port": 0, "schaltbit": 0},
 }
 
 
@@ -177,6 +182,7 @@ def ind_laden():
         k["port"] = int(d.get("port", 0))
         k["dekoder"].update(d.get("dekoder", {}))
         k["kal"].update(d.get("kal", {}))
+        k["referenz"].update(d.get("referenz", {}))
     except Exception:
         pass
     return k
@@ -185,6 +191,8 @@ def ind_laden():
 ind = ind_laden()
 if args.induktiv_port is not None:
     ind["port"] = args.induktiv_port
+if args.ref_port is not None:
+    ind["referenz"]["port"] = args.ref_port
 
 
 def ind_speichern():
@@ -240,19 +248,31 @@ def kal_funktion(k):
     return stueckweise
 
 
-kanaele = {"temp": Kanal("temp", args.port), "ind": Kanal("ind", ind["port"])}
-DEKODER = {"temp": dekodiere_temp, "ind": dekodiere_ind}
+def dekodiere_ref(hexwert, bit=None):
+    """Referenzsensor: Wert = Zustand des Schaltbits (0/1)."""
+    bit = ind["referenz"]["schaltbit"] if bit is None else bit
+    if not hexwert:
+        raise ValueError("Sensor liefert keine Prozessdaten")
+    if bit >= len(hexwert) * 4:
+        raise ValueError(f"Prozessdaten sind nur {len(hexwert) * 4} Bit lang – Schaltbit anpassen")
+    s = (int(hexwert, 16) >> bit) & 1
+    return s, s
 
 
-def ind_neu_dekodieren():
+kanaele = {"temp": Kanal("temp", args.port), "ind": Kanal("ind", ind["port"]),
+           "ref": Kanal("ref", ind["referenz"]["port"])}
+DEKODER = {"temp": dekodiere_temp, "ind": dekodiere_ind, "ref": dekodiere_ref}
+
+
+def neu_dekodieren(kid):
     """Nach Aenderung der Dekodierung alle gespeicherten Rohdaten (Hex) neu auswerten."""
-    k = kanaele["ind"]
+    k = kanaele[kid]
     with lock:
         alt = list(k.samples)
         k.samples.clear()
         for ts, _, h, _ in alt:
             try:
-                w, s = dekodiere_ind(h)
+                w, s = DEKODER[kid](h)
             except ValueError:
                 continue
             k.samples.append((ts, w, h, s))
@@ -534,6 +554,7 @@ def poll_loop():
             vstat["latenz_ms"] = round(lat if vstat["latenz_ms"] is None else 0.8 * vstat["latenz_ms"] + 0.2 * lat, 1)
             if verbindung_ok():
                 info_t = 0.0
+            neu = []
             for k in aktiv:
                 if k.port not in pfade:  # Port wurde waehrend dieser Runde umgestellt
                     continue
@@ -546,14 +567,16 @@ def poll_loop():
                     except ValueError as ex:
                         k.ok, k.fehler = False, str(ex)
                         continue
-                    with lock:
-                        k.samples.append((t0, w, hexwert, s))
+                    neu.append((k, (t0, w, hexwert, s)))
                     k.ok, k.fehler = True, ""
                 else:
                     k.fehlversuche += 1
                     k.ok, k.sensor, k.letzter_hex = False, "", ""
                     k.fehler = (f"kein IO-Link-Gerät an Port {k.port}" if e.get("code") == 503
                                 else f"Port {k.port}: Code {e.get('code')}")
+            with lock:  # gemeinsam speichern, damit Mess- und Referenzwert immer zusammen sichtbar werden
+                for k, probe in neu:
+                    k.samples.append(probe)
             if aktiv:
                 zeiten.append(t0)
                 if len(zeiten) > 1:
@@ -599,6 +622,7 @@ def csv_bytes(kid):
     w = csv.writer(buf, delimiter=";")
     with lock:
         rows = list(kanaele[kid].samples)
+        ref = {s[0]: s for s in kanaele["ref"].samples}  # gleicher Zeitstempel = gleiche Anfrage
     if kid == "temp":
         k = dict(kal)
         w.writerow(["zeitstempel", "unix_zeit", "temperatur_c", "temperatur_unkalibriert_c", "rohwert_hex",
@@ -615,12 +639,16 @@ def csv_bytes(kid):
         if f:
             info += (f"; kalibrierung: {'Ausgleichsgerade' if kk['modus'] == 'linear' else 'stückweise linear'}, "
                      f"{len(kk['punkte'])} Punkte" + (f"; nullpunkt bei {tara:.4f} mm" if kk.get("tara") is not None else ""))
-        kopf = ["zeitstempel", "unix_zeit"] + (["abstand_mm"] if f else []) + [roh_name, "schaltausgang", "rohwert_hex", info]
+        if ref:
+            info += f"; referenz: Schaltbit {ind['referenz']['schaltbit']}"
+        kopf = (["zeitstempel", "unix_zeit"] + (["abstand_mm"] if f else []) + [roh_name, "schaltausgang", "rohwert_hex"]
+                + (["ref_signal", "ref_rohwert_hex"] if ref else []) + [info])
         w.writerow(kopf)
         for ts, wert, hexwert, s in rows:
             w.writerow([datetime.fromtimestamp(ts).isoformat(timespec="milliseconds"), f"{ts:.3f}"]
                        + ([dez(f(wert) - tara, 4)] if f else [])
-                       + [dez(wert, 6).rstrip("0").rstrip(","), "" if s is None else s, hexwert])
+                       + [dez(wert, 6).rstrip("0").rstrip(","), "" if s is None else s, hexwert]
+                       + ([ref[ts][3], ref[ts][2]] if ts in ref else ["", ""] if ref else []))
     return ("﻿" + buf.getvalue()).encode("utf-8")  # BOM -> Excel erkennt UTF-8
 
 
@@ -650,15 +678,22 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, "text/html; charset=utf-8", HTML.encode())
         elif path == "/api/daten":
             seit = float(q.get("seit", 0) or 0)
+            r, zusatz, gen = kanaele["ref"], {}, k.gen
             with lock:
-                if kid == "ind":
-                    neu = [[round(s[0], 3), s[1], s[3]] for s in k.samples if s[0] > seit]
+                # gerundet vergleichen, sonst wird der letzte Wert evtl. doppelt geliefert
+                if kid == "temp":
+                    neu = [[round(s[0], 3), s[1]] for s in k.samples if round(s[0], 3) > seit]
                 else:
-                    neu = [[round(s[0], 3), s[1]] for s in k.samples if s[0] > seit]
-            self.json({"neu": neu, "gen": k.gen, "status": k.status(), "rate_ist": status["rate_ist"],
+                    k = kanaele["ind"]
+                    ref = {s[0]: s[3] for s in r.samples if round(s[0], 3) > seit}
+                    neu = [[round(s[0], 3), s[1], s[3], ref.get(s[0])] for s in k.samples if round(s[0], 3) > seit]
+                    gen = k.gen + r.gen  # Aenderung an einem der beiden -> Browser laedt neu
+                    zusatz["ref"] = dict(r.status(), signal=r.samples[-1][3] if r.ok and r.samples else None)
+            self.json({"neu": neu, "gen": gen, "status": k.status(), "rate_ist": status["rate_ist"],
                        "master": master.host, "master_ok": vstat["verbunden"], "master_fehler": vstat["fehler"],
                        "intervall": cfg["intervall"], "intervalle": INTERVALLE,
-                       "cfg": {"kal": kal} if kid == "temp" else {"dekoder": ind["dekoder"], "kal": ind["kal"]}})
+                       "cfg": {"kal": kal} if kid == "temp" else
+                       {"dekoder": ind["dekoder"], "kal": ind["kal"], "referenz": ind["referenz"]}, **zusatz})
         elif path == "/api/verbindung":
             self.json({"verbindung": vstat, "master": master.host, "rate_ist": status["rate_ist"],
                        "log": [list(x) for x in reversed(vlog)], "os": sys.platform, "auto_ip": verb["auto_ip"],
@@ -690,7 +725,10 @@ class Handler(BaseHTTPRequestHandler):
         global kal
         kid = body.get("k") if body.get("k") in kanaele else "temp"
         if path == "/api/reset":
-            kanaele[kid].leeren()
+            with lock:  # Mess- und Referenzkanal in einem Schritt, damit keine halben Zeilen entstehen
+                for k in [kanaele[kid]] + ([kanaele["ref"]] if kid == "ind" else []):
+                    k.samples.clear()
+                    k.gen += 1
             return self.json({"ok": True})
         if path == "/api/beenden":
             self.json({"ok": True})
@@ -710,6 +748,9 @@ class Handler(BaseHTTPRequestHandler):
                 k.leeren()
                 if kid == "ind":
                     ind["port"] = p
+                    ind_speichern()
+                elif kid == "ref":
+                    ind["referenz"]["port"] = p
                     ind_speichern()
             return self.json({"ok": True})
         if path.startswith("/api/ind/"):
@@ -790,8 +831,19 @@ class Handler(BaseHTTPRequestHandler):
             if wert_geaendert:  # Rohwerte bedeuten jetzt etwas anderes -> Kalibrierung passt nicht mehr
                 kk.update(punkte=[], tara=None, geaendert=jetzt_iso())
             ind_speichern()
-            ind_neu_dekodieren()
+            neu_dekodieren("ind")
             return self.json({"ok": True, "kal_geloescht": wert_geaendert})
+        if was == "referenz":
+            bit = int(body["schaltbit"])
+            if not 0 <= bit <= 255:
+                raise ValueError("Schaltbit 0…255")
+            hexwert = kanaele["ref"].letzter_hex
+            if hexwert:
+                dekodiere_ref(hexwert, bit)
+            ind["referenz"]["schaltbit"] = bit
+            ind_speichern()
+            neu_dekodieren("ref")
+            return self.json({"ok": True})
         if was == "kal/punkt":  # Mittelwert der letzten Sekunden als Rohwert, Abstand vom Nutzer
             mm, sek = float(body["mm"]), float(body.get("mittel_s", 2))
             k = kanaele["ind"]
@@ -985,12 +1037,26 @@ td.l,th.l{text-align:left}
   <button class="pause">Pause</button>
   <span class="leg"><i style="background:var(--acc2)"></i><span id="i_legval">Abstand</span></span>
   <span class="leg" id="i_legsw"><i style="background:var(--ok);height:6px"></i>Schaltausgang</span>
+  <span class="leg" id="i_legref"><i style="background:var(--acc);height:6px"></i>Referenz</span>
   <span class="sp"></span>
   <button id="i_reset">Daten löschen</button>
   <button class="pri" id="i_csv">CSV exportieren</button>
  </div>
  <canvas id="i_c"></canvas>
  <small id="i_info"></small>
+</div>
+
+<div class="card" style="margin-top:10px">
+ <h2>Referenzsensor (Index)</h2>
+ <div class="hint">Optionaler zweiter Sensor, der eine Marke sieht (z. B. einmal pro Umdrehung an der Maschinenachse). Er wird in derselben Anfrage wie der Messsensor gelesen und steht mit gleichem Zeitstempel in der CSV (<code>ref_signal</code>, <code>ref_rohwert_hex</code>). Im Graph oben orange.</div>
+ <div class="row">
+  <label class="lab" for="r_port">Port</label><select id="r_port" class="port"></select>
+  <label class="lab" for="r_bit">Schaltbit</label><input id="r_bit" type="number" min="0" max="255" step="1"><button id="r_save">Übernehmen</button>
+  <span class="sw" id="r_sw" hidden></span> <small id="r_hex"></small>
+ </div>
+ <div class="row"><small id="r_stat"></small></div>
+ <div class="row"><small id="r_imp"></small></div>
+ <div class="msg" id="r_msg"></div>
 </div>
 
 <div class="card" style="margin-top:10px">
@@ -1118,6 +1184,7 @@ function bestaetigen(btn,frage,aktion){
 }
 function leeren(k){const s=S[k];s.data.length=0;s.seit=0;
   for(const id of k==="temp"?["t_cur","t_min","t_max","t_avg"]:["i_cur","i_min","i_max","i_span","i_sig"])$(id).textContent="–";
+  if(k==="ind")$("r_imp").textContent="";
   $(k[0]+"_curraw").textContent="";zeichne()}
 bestaetigen($("t_reset"),"Wirklich löschen?",async()=>{await post("/api/reset",{k:"temp"});poll()});
 bestaetigen($("i_reset"),"Wirklich löschen?",async()=>{await post("/api/reset",{k:"ind"});poll()});
@@ -1258,6 +1325,36 @@ function zeigeIkal(){
   $("i_curlab").textContent=iF?"Abstand":"Rohwert";$("i_legval").textContent=iF?"Abstand":"Rohwert";
 }
 
+// ---------- Referenzsensor
+$("r_port").onchange=async e=>{await post("/api/port",{k:"ref",port:+e.target.value});poll()};
+$("r_save").onclick=async()=>{const v=$("r_bit").value;if(v===""){meld("r_msg","Bitte ein Schaltbit eintragen.",true);return}
+  const [ok,r]=await post("/api/ind/referenz",{schaltbit:+v});ok?meld("r_msg","Übernommen."):meld("r_msg",r.fehler,true);poll()};
+function zeigeRef(r){
+  const pe=$("r_port");if(document.activeElement!==pe)pe.value=String(r.port);
+  $("r_sw").hidden=r.signal==null;$("r_sw").textContent="Signal "+(r.signal?"EIN":"AUS");$("r_sw").className="sw"+(r.signal?" an":"");
+  $("r_hex").textContent=r.hex?"Prozessdaten "+r.hex:"";
+  $("r_stat").textContent=!r.port?"Port aus":r.ok?`${r.sensor||"Sensor"} · Port ${r.port}`:r.fehler;
+  $("r_stat").className=r.port&&!r.ok?"warn":"";
+}
+// Impulse (Wechsel AUS -> EIN) im Zeitfenster: Anzahl, Periode (Median), kuerzeste vollstaendige Marke
+function impulse(pts){
+  const gap=Math.max(5,intervall*5),start=[];let kurz=Infinity,n=0,prev=null;
+  for(const p of pts){const b=p[3];
+    if(prev&&p[0]-prev[0]>gap){prev=null;n=0}
+    if(b===1&&prev&&prev[3]===0){start.push(p[0]);n=1}else if(b===1&&n)n++;
+    else if(b===0&&n){kurz=Math.min(kurz,n);n=0}else if(b!==1)n=0;
+    prev=p}
+  const d=start.slice(1).map((t,i)=>t-start[i]).sort((a,b)=>a-b),m=d.length>>1;
+  return {anzahl:start.length,periode:d.length?(d.length%2?d[m]:(d[m-1]+d[m])/2):null,kurz:isFinite(kurz)?kurz:null};
+}
+function zeigeImpulse(pts){
+  if(!pts.some(p=>p[3]!=null)){$("r_imp").textContent="";return}
+  const i=impulse(pts);
+  $("r_imp").textContent=`Im Zeitfenster: ${i.anzahl} Impulse`+(i.periode?` · Periode (Median) ${dz(i.periode,2)} s = ${dz(60/i.periode,1)} U/min bei einer Marke`:"")+
+    (i.kurz?` · kürzeste Marke ${i.kurz} Messwert${i.kurz>1?"e":""}`:"")+(i.kurz===1?" – zu kurz sichtbar, Impulse können fehlen (Marke breiter oder Drehzahl kleiner)":"");
+  $("r_imp").className=i.kurz===1?"warn":"";
+}
+
 // ---------- Datenabruf
 async function poll(){
   clearTimeout(timer);if(beendet)return;
@@ -1273,13 +1370,15 @@ async function poll(){
     const cj=JSON.stringify(r.cfg);
     if(cj!==s.cfgJson){s.cfgJson=cj;
       if(k==="temp")setKal(r.cfg.kal);
-      else{if(JSON.stringify(r.cfg.dekoder)!==JSON.stringify(dek)){dek=r.cfg.dekoder;zeigeDekoder(dek)}ikal=r.cfg.kal;zeigeIkal()}}
+      else{if(JSON.stringify(r.cfg.dekoder)!==JSON.stringify(dek)){dek=r.cfg.dekoder;zeigeDekoder(dek)}ikal=r.cfg.kal;zeigeIkal();
+        if(document.activeElement!==$("r_bit"))$("r_bit").value=r.cfg.referenz.schaltbit}}
     if(s.gen!==null&&r.gen!==s.gen){s.gen=r.gen;leeren(k);timer=setTimeout(poll,0);return} // geloescht/neu dekodiert (auch aus anderem Tab)
     s.gen=r.gen;
     for(const p of r.neu){s.data.push(p);s.seit=p[0]}
     if(s.data.length>1e6)s.data.splice(0,s.data.length-1e6);
     const st=r.status;
     if(k==="ind"&&st.hex!==ihex){ihex=st.hex;zeigeBits()}
+    if(k==="ind")zeigeRef(r.ref);
     if(k==="temp"&&(st.sensor+"@"+st.port)!==s.sensor){s.sensor=st.sensor+"@"+st.port;cofLesen()} // Start, Portwechsel, Umstecken
     $("sline").textContent=st.port?`${st.sensor||"Sensor"} · Port ${st.port} @ ${r.master}`+(st.fehlversuche?` · ${st.fehlversuche} Fehlversuche`:""):"Port aus – oben einen Port wählen";
     const ok=r.master_ok&&st.ok;
@@ -1301,7 +1400,7 @@ const farbe=n=>getComputedStyle(document.documentElement).getPropertyValue(n).tr
 function leinwand(cv){const dpr=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;cv.width=W*dpr;cv.height=H*dpr;const g=cv.getContext("2d");g.scale(dpr,dpr);g.clearRect(0,0,W,H);
   g.font="12px system-ui,sans-serif";g.fillStyle=farbe("--mut");return [g,W,H]}
 
-// Zeitverlauf: linien=[{fn(p)->wert, farbe, breite}], o={fen, achse, minSpan, band(p)->0/1/null}
+// Zeitverlauf: linien=[{fn(p)->wert, farbe, breite}], o={fen, achse, minSpan, baender:[{fn(p)->0/1/null, farbe, oben}]}
 function zeitgraph(cv,pts,linien,o){
   const [g,W,H]=leinwand(cv),L=62,R=12,T=10,B=28,pw=W-L-R,ph=H-T-B;
   if(pts.length<2){g.fillText("Warte auf Messwerte …",L+10,T+20);return}
@@ -1320,10 +1419,10 @@ function zeitgraph(cv,pts,linien,o){
   for(let t=Math.ceil(tStart/tst)*tst;t<=tEnd;t+=tst)
     g.fillText(new Date(t*1000).toLocaleTimeString("de-DE",tst<60?{}:{hour:"2-digit",minute:"2-digit"}),X(t),H-B+8);
   const gap=Math.max(5,intervall*5);
-  if(o.band){ // Schaltausgang als Streifen unten im Diagramm
-    g.fillStyle=farbe("--ok");g.globalAlpha=.55;let start=null,prev=null;
-    const zu=t=>{if(start!==null)g.fillRect(X(start),T+ph-7,Math.max(1,X(t)-X(start)),7);start=null};
-    for(const p of pts){const b=o.band(p);if(prev!==null&&p[0]-prev>gap)zu(prev);if(b===1&&start===null)start=p[0];if(b!==1&&start!==null)zu(p[0]);prev=p[0]}
+  for(const bd of o.baender||[]){ // Schaltsignale als Streifen unten (Schaltausgang) bzw. oben (Referenz)
+    g.fillStyle=bd.farbe;g.globalAlpha=.55;let start=null,prev=null;const y=bd.oben?T:T+ph-7;
+    const zu=t=>{if(start!==null)g.fillRect(X(start),y,Math.max(1,X(t)-X(start)),7);start=null};
+    for(const p of pts){const b=bd.fn(p);if(prev!==null&&p[0]-prev>gap)zu(prev);if(b===1&&start===null)start=p[0];if(b!==1&&start!==null)zu(p[0]);prev=p[0]}
     if(start!==null)zu(prev);g.globalAlpha=1;
   }
   for(const l of linien){
@@ -1361,8 +1460,12 @@ function zeichneInd(){
     $("i_sig").textContent=n>1?iFmt(Math.sqrt(Math.max(0,(sq-n*m*m)/(n-1))),1):"–"}
   $("i_info").textContent=data.length.toLocaleString("de-DE")+" Messwerte gesamt, "+pts.length.toLocaleString("de-DE")+" im Fenster";
   $("i_legsw").style.display=hatSw?"":"none";
+  const hatRef=pts.some(p=>p[3]!=null),baender=[];$("i_legref").style.display=hatRef?"":"none";
+  if(hatSw)baender.push({fn:p=>p[2],farbe:farbe("--ok")});
+  if(hatRef)baender.push({fn:p=>p[3],farbe:farbe("--acc"),oben:true});
+  zeigeImpulse(pts);
   zeitgraph($("i_c"),pts,[{fn:p=>IV(p[1]),farbe:farbe("--acc2"),breite:2}],
-    {fen:+$("i_fen").value,achse:iF?" mm":"",minSpan:iF?0.01:Math.abs(dek.faktor)*4||1,band:hatSw?p=>p[2]:null});
+    {fen:+$("i_fen").value,achse:iF?" mm":"",minSpan:iF?0.01:Math.abs(dek.faktor)*4||1,baender});
   zeichneKennlinie(data.length?data[data.length-1][1]:null);
 }
 function zeichneKennlinie(aktuell){
@@ -1424,7 +1527,7 @@ async function pollVerb(id){
     if(!ipGeaendert&&document.activeElement!==$("v_ip"))$("v_ip").value=r.master;
     $("v_info").innerHTML=v.verbunden&&inf.productcode?[["Gerät",[inf.vendor,inf.productcode].filter(Boolean).join(" ")],["Seriennummer",inf.serialnumber],["Firmware",inf.swrevision],["Hardware",inf.hwrevision]]
       .map(([a,b])=>`<tr><td class="l" style="color:var(--mut)">${a}</td><td class="l">${esc(b||"–")}</td></tr>`).join(""):"";
-    const nutz={};for(const [k,p] of Object.entries(r.kanal_ports))if(p)(nutz[p]=nutz[p]||[]).push(k==="temp"?"Temperatur":"Induktiv");
+    const nutz={};for(const [k,p] of Object.entries(r.kanal_ports))if(p)(nutz[p]=nutz[p]||[]).push({temp:"Temperatur",ind:"Induktiv",ref:"Referenz"}[k]);
     $("v_ports").innerHTML=v.ports.length?v.ports.map(p=>`<tr><td>${p.port}</td><td class="l">${esc(p.modus??"–")}</td><td class="l">${esc(p.status??"–")}</td><td class="l">${esc(p.geraet)}</td><td class="l">${(nutz[p.port]||[]).join(", ")}</td></tr>`).join("")
       :'<tr><td colspan="5" style="text-align:center;color:var(--mut)">'+(v.verbunden?"wird geladen …":"Master nicht verbunden")+"</td></tr>";
     const ll=r.pc_linklocal;
@@ -1462,6 +1565,7 @@ if __name__ == "__main__":
     print(f"IO-Link Monitor laeuft: {url}   (Master {master.host}, alle {cfg['intervall']}s)")
     print(f"  Temperatur: Port {kanaele['temp'].port or 'aus'}  ->  {url}/#temp")
     print(f"  Induktiv:   Port {kanaele['ind'].port or 'aus'}  ->  {url}/#ind")
+    print(f"  Referenz:   Port {kanaele['ref'].port or 'aus'}")
     print("Beenden mit Strg+C")
     if not args.kein_browser:
         threading.Timer(1.0, lambda: webbrowser.open(url)).start()
