@@ -1,8 +1,8 @@
 # IO-Link Monitor
 
 Live-Anzeige, Kalibrierung und CSV-Export für IO-Link-Sensoren an einem **ifm AL1102** IO-Link-Master (PROFINET, IoT-Core-API).
-Ansichten im Dashboard: **Temperatur** (autosen AT001), **Induktiv** (induktiver Sensor mit Abstandskalibrierung)
-und **Verbindung** (Master-Status, IP wechseln, Ports, PC-Netzwerk). Startet auch ohne angeschlossenen Master.
+Ansichten im Dashboard: **Temperatur** (autosen AT001), **Induktiv** (induktiver Sensor mit Abstandskalibrierung),
+**Referenz** (zweiter induktiver Sensor, gleiche Funktionen) und **Verbindung** (Master-Status, IP wechseln, Ports, PC-Netzwerk). Startet auch ohne angeschlossenen Master.
 Nur Python-Standardbibliothek, läuft auf Linux, macOS und Windows.
 
 *Stand: 2026-11-27*
@@ -52,7 +52,7 @@ IP des Masters unbekannt? Er sendet sie per LLDP: `sudo tcpdump -i <iface> -nn -
 | Direkt | `python3 iolink_monitor.py` |
 
 - Alle Starter öffnen nur das Dashboard, wenn der Monitor schon läuft.
-- Dashboard: http://localhost:8080 (Temperatur), …/#ind (Induktiv), …/#verb (Verbindung).
+- Dashboard: http://localhost:8080 (Temperatur), …/#ind (Induktiv), …/#ref (Referenz), …/#verb (Verbindung).
 - Startet auch ohne Master; der Master kann später eingesteckt werden, der Monitor verbindet von selbst.
 - Optionen (Starter reichen sie durch): `--master` (überschreibt die IP aus `verbindung.json`), `--port` (Temperatur, 0 = aus), `--induktiv-port`, `--ref-port` (Referenzsensor, 0 = aus), `--intervall`, `--faktor`, `--web`, `--max`, `--kein-browser`.
 - Windows: Das Konsolenfenster bleibt offen, solange der Monitor läuft. Schließen beendet ihn.
@@ -63,7 +63,7 @@ IP des Masters unbekannt? Er sendet sie per LLDP: `sudo tcpdump -i <iface> -nn -
 ## Bedienung
 
 ### Allgemein
-- Oben Umschalten zwischen **Temperatur** und **Induktiv**. Pro Ansicht: Port, Zeitfenster, Abtastung (60 ms … 10 s), Pause.
+- Oben Umschalten zwischen **Temperatur**, **Induktiv** und **Referenz**. Pro Ansicht: Port, Zeitfenster, Abtastung (60 ms … 10 s), Pause.
 - **CSV exportieren:** `;`-getrennt, Dezimalkomma, UTF-8 mit BOM (Excel-tauglich), inkl. Rohwert-Hex.
 - **Daten löschen** und **Beenden** brauchen einen zweiten Klick. Messwerte liegen nur im RAM – vor dem Beenden exportieren.
 
@@ -108,15 +108,18 @@ gespeicherte Messwerte werden dabei neu ausgewertet.
 Zweiter induktiver Sensor, der eine Marke an der Achse erfasst. Er liefert den gemeinsamen Nullpunkt, um nacheinander
 aufgenommene Messungen zu vergleichen.
 
-1. Karte *Referenzsensor (Index)* unter dem Graph: **Port** und **Schaltbit** wählen (0 = niederwertigstes Bit).
-   Signal, Rohwert und Status werden live angezeigt. Beides wird in `kalibrierung_induktiv.json` gespeichert.
+1. Reiter **Referenz**: dieselben Funktionen wie *Induktiv* (Port, Dekodierung, Abstandskalibrierung, Nullpunkt,
+   Kacheln, Graph), aber eigene Einstellungen. Schaltbit ist standardmäßig 0 (niederwertigstes Bit), -1 = keines.
 2. **Abtastung auf 60 ms** stellen (Standard ist 1 s) und nicht benötigte Ports abschalten (Temperatur ist ab Start auf Port 1).
-3. Der Referenzimpuls erscheint als orangefarbenes Band oben im Graph. Darunter: Anzahl der Impulse, Periode (Median),
-   Drehzahl bei einer Marke und kürzeste Marke in Messwerten (Warnung, wenn nur 1 Messwert).
-4. CSV der Induktiv-Ansicht: zusätzliche Spalten `ref_signal` (0/1) und `ref_rohwert_hex`. Sie fehlen, wenn kein
-   Referenzwert aufgezeichnet wurde; die übrigen Spalten bleiben gleich. Beide Sensoren haben denselben Zeitstempel.
+3. Sein Schaltsignal erscheint im Reiter *Induktiv* als orangefarbenes Band oben im Graph (im Reiter *Referenz* grün unten).
+   Unter dem Graph: Anzahl der Impulse, Periode (Median), Drehzahl bei einer Marke und kürzeste Marke in Messwerten
+   (Warnung, wenn nur 1 Messwert). Die Impulse brauchen ein eingestelltes Schaltbit.
+4. CSV (aus beiden Reitern dieselbe Datei): nach den Spalten des Messsensors folgen dieselben mit Präfix `ref_`:
+   `ref_abstand_mm` (nur wenn kalibriert), `ref_rohwert_<einheit>`, `ref_schaltausgang`, `ref_rohwert_hex`.
+   Sie fehlen, wenn kein Referenzwert aufgezeichnet wurde. Beide Sensoren haben denselben Zeitstempel; Dekodierung und
+   Kalibrierung beider stehen in der letzten Kopfspalte. Ist der Port des Messsensors aus, bleiben dessen Spalten leer.
 
-*Daten löschen* leert Induktiv- und Referenzkanal gemeinsam.
+*Daten löschen* leert in beiden Reitern Mess- und Referenzkanal gemeinsam.
 
 Voraussetzungen für die Phasenauswertung:
 - Referenzsensor ist ein **IO-Link-Gerät** an einem IO-Link-Port (reiner Schaltausgang im DI-Modus wird nicht gelesen).
@@ -130,12 +133,12 @@ Voraussetzungen für die Phasenauswertung:
 
 | Datei | Inhalt |
 |---|---|
-| `iolink_monitor.py` | Monitor: Webserver + Dashboard (HTML/JS eingebettet), beide Ansichten |
+| `iolink_monitor.py` | Monitor: Webserver + Dashboard (HTML/JS eingebettet), alle Ansichten |
 | `Start_Linux.sh` / `Start_macOS.command` / `Start_Windows.bat` | Starter Linux / macOS / Windows |
 | `Windows_EXE_bauen.bat` | baut `IO-Link-Monitor.exe` mit PyInstaller (`--onefile`) |
 | `iolink_auslesen.py` | einmalige Übersicht: Master-Infos und alle 8 Ports |
 | `kalibrierung_temperatur.json` | Temperatur: Kalibrierung im Monitor (vom Monitor angelegt) |
-| `kalibrierung_induktiv.json` | Induktiv: Port, Dekodierung, Abstandskalibrierung, Nullpunkt des induktiven Sensors; Port und Schaltbit des Referenzsensors (vom Monitor angelegt) |
+| `kalibrierung_induktiv.json` | Induktiv: Port, Dekodierung, Abstandskalibrierung, Nullpunkt des Messsensors; dasselbe für den Referenzsensor unter `referenz` (vom Monitor angelegt) |
 | `verbindung.json` | Master-IP, PC-IP, automatische PC-IP an/aus (vom Monitor angelegt, sobald im Reiter *Verbindung* etwas geändert wird) |
 
 ## Technik
@@ -175,9 +178,11 @@ Voraussetzungen für die Phasenauswertung:
   Ansichten auf demselben Port teilen sich die Daten. Produktname wird nachgeladen (nach Start/Portwechsel/Umstecken).
 - Pro Kanal (`temp`, `ind`, `ref`) ein Ringpuffer `(ts, wert_unkalibriert, hex, schaltbit)`, max. 500 000 Werte. Ein Zähler `gen`
   signalisiert dem Browser „neu laden“ (Löschen, Portwechsel, neue Dekodierung).
-- Alle Werte einer Abfragerunde bekommen denselben Zeitstempel und werden unter einem Lock angehängt. `ref` hat keine
-  eigene Ansicht: Wert = Schaltbit (0/1), Zuordnung zu `ind` über den Zeitstempel (CSV und `/api/daten?k=ind`,
-  Zeilen `[ts, wert, schaltbit, ref|null]`). Port über `/api/port` (`k=ref`), Bit über `/api/ind/referenz`.
+- Alle Werte einer Abfragerunde bekommen denselben Zeitstempel und werden unter einem Lock angehängt.
+- `ind` und `ref` sind gleich aufgebaut: `sensor(kid)` liefert Port, Dekoder und Kalibrierung, die Befehle `/api/ind/*`
+  wirken je nach `k` im Body auf `ind` oder `ref`, die Browser-Ansicht `v_ind` wird für beide benutzt (`iK`).
+  `ref` wird `ind` über den Zeitstempel zugeordnet (CSV und `/api/daten?k=ind`, Zeilen `[ts, wert, schaltbit,
+  ref_schaltbit|null]`). Alte Dateien mit nur `referenz.port`/`schaltbit` werden beim Laden übernommen.
 - Kalibrierung wird angewandt bei Anzeige und CSV, gespeichert werden Rohwerte. Kennlinienfunktion existiert doppelt:
   `kal_funktion()` (Python, CSV) und `kalFunktion()` (JS, Anzeige) – bei Änderungen beide anpassen.
 - Verbindungsüberwachung im Polling-Thread: auch ohne aktiven Port eine Anfrage (`/deviceinfo/productcode`), damit der Status stimmt.
@@ -185,7 +190,7 @@ Voraussetzungen für die Phasenauswertung:
   Master-Infos und Port-Übersicht alle 5 s (eine `getdatamulti`-Anfrage mit 29 Pfaden).
 - Starter übergeben keine `--master`-IP mehr (sonst würde die im Dashboard gewählte IP überschrieben) und setzen keine PC-IP mehr – das macht der Monitor.
 - Temperatur-Port wird nicht gespeichert (`--port`), Induktiv- und Referenz-Port in `kalibrierung_induktiv.json`.
-- Browser fragt im Takt der Abtastung inkrementell ab (`/api/daten?k=temp|ind&seit=…`); Graph zeichnet pro Pixelspalte Min/Max.
+- Browser fragt im Takt der Abtastung inkrementell ab (`/api/daten?k=temp|ind|ref&seit=…`); Graph zeichnet pro Pixelspalte Min/Max.
 - Zwei-Klick-Bestätigung im Knopf, weil `confirm()` im eingebetteten Browser blockiert ist.
 - Bei `sys.frozen` (PyInstaller) liegen die JSON-Dateien neben der `.exe`. Ist der Web-Port belegt, öffnet ein zweiter Start nur das Dashboard (Exit 1).
 - `.bat`-Dateien bewusst nur ASCII + CRLF (cmd-Codepage).
@@ -195,9 +200,9 @@ Voraussetzungen für die Phasenauswertung:
 - Verbindung (2026-11-15): Start ohne Master, Anzeige/Protokoll, IP wechseln, Suche, *PC-IP jetzt setzen* (ohne Änderung) mit dem echten PC getestet;
   Abziehen/Wiedereinstecken nur mit simuliertem Master (lokaler Testserver), **nicht mit dem echten AL1102**. Auto-IP hat bisher nie etwas gesetzt.
 - Induktiv-Ansicht nur mit dem AT001 an Port 1 als Ersatz getestet (Dekodierung, Kalibrierung, Nullpunkt, Schaltbit, CSV,
-  Speichern über Neustart). **Noch kein induktiver Sensor angeschlossen**; `kalibrierung_induktiv.json` enthält Standardwerte (Port aus).
-- Referenzsensor (2026-11-27, macOS): API, CSV und Oberfläche **nur mit simuliertem Master** (lokaler Testserver) getestet,
-  **nicht mit AL1102 und echten Sensoren**.
+  Speichern über Neustart). **Noch kein induktiver Sensor angeschlossen**; `kalibrierung_induktiv.json` enthält noch keine Kalibrierpunkte.
+- Referenzsensor inkl. eigener Dekodierung/Kalibrierung (2026-11-27, macOS): API, CSV und Oberfläche **nur mit simuliertem
+  Master** (lokaler Testserver) getestet, **nicht mit AL1102 und echten Sensoren**.
 - Ungetestet: `Start_macOS.command` (macOS), `Start_Windows.bat` und `Windows_EXE_bauen.bat` (Windows), echte 2-Punkt-Kalibrierung.
 - Git-Repo ist der übergeordnete Ordner `wbk-data-analysis` (VS Code GitDoc committet beim Speichern).
 

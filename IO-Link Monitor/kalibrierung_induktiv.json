@@ -1,5 +1,5 @@
 {
-  "port": 0,
+  "port": 1,
   "dekoder": {
     "bitoffset": 0,
     "bitlaenge": 16,
@@ -13,5 +13,9 @@
     "punkte": [],
     "tara": null,
     "geaendert": ""
+  },
+  "referenz": {
+    "port": 2,
+    "schaltbit": 0
   }
 }
