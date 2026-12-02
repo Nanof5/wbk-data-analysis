@@ -11,7 +11,7 @@ import math, random
 p = argparse.ArgumentParser()
 p.add_argument("--phase-grad", type=float, default=0.0, help="Startphase der Welle beim Einschalten in Grad")
 p.add_argument("--freq", type=float, default=1 / 60, help="Schwingfrequenz in Hz")
-p.add_argument("--abtast", type=float, default=16.7, help="mittlere Abtastrate in Hz")
+p.add_argument("--polling-ms", type=float, default=60.0, help="Polling-Intervall zwischen Messpunkten in ms (60 ms = 16,67 Hz wie die echten Daten)")
 p.add_argument("--vorlauf", type=float, default=30.0, help="konstanter Anfang in s")
 p.add_argument("--anlauf", type=float, default=90.0, help="Dauer des Anlaufs in s")
 p.add_argument("--betrieb", type=float, default=300.0, help="Dauerbetrieb in s")
@@ -44,10 +44,11 @@ def signal(t):
     return a.offset + a.amplitude * env * wave
 
 # Zeitachse mit Jitter, Start auf "echter" Unix-Zeit
-n = int(t_end * a.abtast)
+dt = a.polling_ms / 1000
+n = int(t_end / dt)
 t, letzte = [], -1.0
 for i in range(n):
-    ti = max(i / a.abtast + rng.gauss(0, a.jitter), letzte)
+    ti = max(i * dt + rng.gauss(0, a.jitter), letzte)
     t.append(ti)
     letzte = ti
 mm = [signal(ti) + rng.gauss(0, a.rauschen) + 0.0002 * ti for ti in t]  # winzige Drift
@@ -69,10 +70,10 @@ with open(a.ausgabe, "w", newline="", encoding="utf-8-sig") as f:
 tf = [t_full + k * 0.001 for k in range(int((t_off - t_full) / 0.001))]
 sv = [signal(x) for x in tf]
 imax, imin = sv.index(max(sv)), sv.index(min(sv))
-wahrheit = dict(freq_hz=a.freq, phase_start_grad=a.phase_grad, einschaltzeit_s=t_on, anlauf_ende_s=t_full,
+wahrheit = dict(freq_hz=a.freq, polling_ms=a.polling_ms, phase_start_grad=a.phase_grad, einschaltzeit_s=t_on, anlauf_ende_s=t_full,
                 abschalten_s=t_off, unix_start=unix0, max_mm=sv[imax], min_mm=sv[imin],
                 t_max_s=tf[imax], t_min_s=tf[imin], offset_mm=a.offset)
 with open(a.ausgabe.replace(".csv", "_wahrheit.json"), "w", encoding="utf-8") as f:
     json.dump(wahrheit, f, indent=2)
-print(f"{n} Zeilen, {t_end:.0f} s -> {a.ausgabe}")
+print(f"{n} Zeilen, {t_end:.0f} s, Polling {a.polling_ms:g} ms ({1/dt:.2f} Hz) -> {a.ausgabe}")
 print(json.dumps(wahrheit, indent=2))
