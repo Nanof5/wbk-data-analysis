@@ -77,9 +77,12 @@ wahrheit = dict(freq_hz=a.freq, polling_ms=a.polling_ms, phase_start_grad=a.phas
                 t_max_s=tf[imax], t_min_s=tf[imin], offset_mm=a.offset)
 json_pfad = a.ausgabe.replace(".csv", "_wahrheit.json")
 if os.path.exists(json_pfad):  # vorhandene Wahrheitsdatei nie überschreiben
-    print(f"Hinweis: {json_pfad} existiert schon und bleibt unverändert (löschen, wenn sie neu erzeugt werden soll).")
+    json_status = "bereits vorhanden, NICHT überschrieben (löschen, wenn neu erzeugt werden soll)"
 else:
     with open(json_pfad, "w", encoding="utf-8") as f:
         json.dump(wahrheit, f, indent=2)
-print(f"{n} Zeilen, {t_end:.0f} s, Polling {a.polling_ms:g} ms ({1/dt:.2f} Hz) -> {a.ausgabe}")
-print(json.dumps(wahrheit, indent=2))
+    json_status = "neu angelegt"
+print(f"CSV:  {a.ausgabe}  ({n} Zeilen, {t_end:.0f} s, Polling {a.polling_ms:g} ms = {1/dt:.2f} Hz, Startphase {a.phase_grad:g}°)")
+print(f"JSON: {json_pfad}  ({json_status})")
+print(f"Wahrheit der Datei: Max {wahrheit['max_mm']:.4f} mm bei {wahrheit['t_max_s']:.2f} s, Min {wahrheit['min_mm']:.4f} mm bei {wahrheit['t_min_s']:.2f} s, Einschalten bei {t_on:g} s")
+print("✔ Generierung erfolgreich")
