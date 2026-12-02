@@ -50,7 +50,7 @@ Webdashboard (Standard `http://localhost:8080`) für IO-Link-Sensoren an einem *
 - **Ansichten:** Temperatur (autosen AT001), Induktiv (Abstandskalibrierung), Referenz (zweiter induktiver Sensor), Verbindung (Master, Ports, Netzwerk).
 - **Funktionen:** Live-Graph, Min/Max/Rauschen, Kalibrierung (Temperatur 1-/2-Punkt/manuell; induktiv stückweise linear oder Ausgleichsgerade, Nullpunkt), Prozessdaten-Dekodierung, CSV-Export.
 - **Start:** `IO-Link Monitor/Start_Linux.sh`, `Start_macOS.command` oder `Start_Windows.bat`, direkt `python3 iolink_monitor.py`.
-- **Grenze:** über die IoT-Core-API sind höchstens ca. **16,7 Hz** (60 ms pro Anfrage) möglich. Für ~200 Hz wären EtherCAT/PROFINET oder eine Messkarte nötig.
+- **Grenze:** über die IoT-Core-API sind höchstens ca. **16,7 Hz** (60 ms pro Anfrage) möglich.
 - Läuft der Monitor, beantwortet der Master keine zweite Verbindung.
 - Hardware, Netzwerk, API, Bedienung, Teststand: **`IO-Link Monitor/README.md`**.
 
@@ -82,6 +82,7 @@ Die Zellen laufen **der Reihe nach** und bauen aufeinander auf.
 | 3 | **Startpunkt und Endpunkt** finden | `sprung_mm`, `fenster_ms`, `rausch_mm`, `messfenster_ms` |
 | 4 | **Harmonischer Fit** (Sinus + Oberwellen) mit Max/Min, Amplituden pro Harmonischer, Plot | `frequenz_hz`, `n_oberwellen` |
 | 5 | **Perioden übereinandergelegt** (Phase = Zeit modulo Periode), Fit darübergelegt | – |
+| 6 | **Position der Extremwerte** aus dem Fit: Zeitpunkte je Periode und Phase in Grad, Startpunkt = 0° | – |
 
 **Startpunkt (Zelle 3):** Über ein gleitendes Zeitfenster wird der erste Moment gesucht, an dem die Änderung `sprung_mm` überschreitet. Von dort geht die Suche zurück zum **Knick** zwischen geradem Stück und Schwingung: Startpunkt ist der letzte Punkt, der noch höchstens `rausch_mm` vom geraden Grundniveau abweicht. Der Endpunkt ist der erste Messwert `messfenster_ms` nach dem Startpunkt. Das Fenster `fenster_ms` muss das gerade Stück vor dem Knick einschließen.
 
@@ -100,6 +101,5 @@ Das Notebook liest aktuell `Analyse/synthetisch.csv`. Für echte Daten in Zelle 
 
 ## Offene Punkte
 - **Einschaltzeitpunkt** bestimmen: Fit auf den stabilen Betrieb, dann die Abweichung zurückverfolgen, bis das Signal „ausbricht“. Der Generator liefert dafür die Wahrheit (`einschaltzeit_s`).
-- **Zeitposition der Extrema** pro Periode (Daten gegen Fit) numerisch prüfen; bisher nur an der Grafik beurteilt.
+- **Zeitposition der Extrema:** der Fit liefert sie jetzt (Zelle 6); ein numerischer Vergleich mit den Extrema der Messdaten pro Periode fehlt noch.
 - **Phasendifferenz** zweier nacheinander aufgenommener Messungen über den Referenzsensor (siehe `IO-Link Monitor/README.md`) ist im Notebook noch nicht eingebaut.
-- ~200 Hz Abtastung: Weg noch nicht entschieden (siehe Monitor-README).

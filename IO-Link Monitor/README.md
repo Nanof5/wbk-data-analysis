@@ -10,12 +10,6 @@ Nur Python-Standardbibliothek, läuft auf Linux, macOS und Windows.
 ## Ziel und nächste Schritte
 
 - IO-Link-Sensoren vom PC aus lesen, live anzeigen, kalibrieren, als CSV exportieren.
-- **Nächster Schritt:** Wechsel vom Temperatursensor auf einen **induktiven Sensor**, mit möglichst hoher zeitlicher Auflösung (Ziel ~200 Hz).
-- **200 Hz sind über die IoT-Core-API unmöglich** (max. ~16,7 Hz, siehe *Gemessene Grenzen*). Mögliche Wege, noch nicht entschieden:
-  1. EtherCAT-Variante des ifm-Masters + SOEM/`pysoem` am Linux-PC (1-ms-Takt) – Empfehlung, wenn keine SPS da ist
-  2. AL1102 über PROFINET an einer SPS (z. B. S7-1200) oder Software-SPS (CODESYS + PROFINET-Controller, Lizenz)
-  3. Induktiver Sensor mit Analogausgang + USB-Messkarte
-- **Offen:** genauer Typ des induktiven Sensors; ob „200 Hz“ die Schaltfrequenz oder die benötigte Messwertrate ist.
 - **Anwendung:** induktiver Sensor misst ein rotierendes Zahnrad; gesucht ist die Phasendifferenz zweier **nacheinander**
   aufgenommener Messungen. Bezug ist ein zweiter induktiver Sensor an der Maschinenachse (siehe *Referenzsensor*).
   Auswertung in `../csv_analysing.ipynb`; die Phasenberechnung ist dort noch nicht eingebaut.
