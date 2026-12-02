@@ -1,6 +1,6 @@
 {
   "einschaltzeit_s": 60.0,
-  "anlauf_ende_s": 70.0,
+  "anlauf_ende_s": 60.0,
   "abschalten_s": 360.0,
   "unix_start": 1796202000.0,
   "max_mm": 2.467250608245158,
@@ -12,7 +12,7 @@
     "polling_ms": 60.0,
     "phase_start_grad": 0.0,
     "einschaltzeit_s": 60.0,
-    "anlauf_dauer_s": 10.0,
+    "anlauf_dauer_s": 0.0,
     "abschalten_s": 360.0,
     "auslauf_dauer_s": 10.0,
     "nachlauf_s": 30.0,
