@@ -75,7 +75,11 @@ imax, imin = sv.index(max(sv)), sv.index(min(sv))
 wahrheit = dict(freq_hz=a.freq, polling_ms=a.polling_ms, phase_start_grad=a.phase_grad, einschaltzeit_s=t_on, anlauf_ende_s=t_full,
                 abschalten_s=t_off, unix_start=unix0, max_mm=sv[imax], min_mm=sv[imin],
                 t_max_s=tf[imax], t_min_s=tf[imin], offset_mm=a.offset)
-with open(a.ausgabe.replace(".csv", "_wahrheit.json"), "w", encoding="utf-8") as f:
-    json.dump(wahrheit, f, indent=2)
+json_pfad = a.ausgabe.replace(".csv", "_wahrheit.json")
+if os.path.exists(json_pfad):  # vorhandene Wahrheitsdatei nie überschreiben
+    print(f"Hinweis: {json_pfad} existiert schon und bleibt unverändert (löschen, wenn sie neu erzeugt werden soll).")
+else:
+    with open(json_pfad, "w", encoding="utf-8") as f:
+        json.dump(wahrheit, f, indent=2)
 print(f"{n} Zeilen, {t_end:.0f} s, Polling {a.polling_ms:g} ms ({1/dt:.2f} Hz) -> {a.ausgabe}")
 print(json.dumps(wahrheit, indent=2))
