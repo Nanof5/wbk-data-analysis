@@ -1,14 +1,14 @@
 {
   "freq_hz": 0.016666666666666666,
   "polling_ms": 60.0,
-  "phase_start_grad": 40.0,
+  "phase_start_grad": 0.0,
   "einschaltzeit_s": 30.0,
   "anlauf_ende_s": 120.0,
   "abschalten_s": 420.0,
   "unix_start": 1796202000.0,
-  "max_mm": 2.4672506081072774,
-  "min_mm": 1.4800549842191697,
-  "t_max_s": 154.52,
-  "t_min_s": 189.64100000000002,
+  "max_mm": 2.4672506082451586,
+  "min_mm": 1.4800549842487016,
+  "t_max_s": 401.187,
+  "t_min_s": 256.308,
   "offset_mm": 2.0
 }

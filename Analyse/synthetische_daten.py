@@ -4,7 +4,7 @@
 Ablauf: konstanter Anfang -> Einschalten (Welle läuft an) -> Dauerbetrieb (leicht unsauberer Sinus) -> konstantes Ende.
 Dazu eine *_wahrheit.json mit den echten Werten (Einschaltzeit, Max/Min) zum Gegenprüfen späterer Auswertungen.
 """
-import argparse, csv, json
+import argparse, csv, json, os
 from datetime import datetime
 import math, random
 
@@ -24,6 +24,8 @@ p.add_argument("--jitter", type=float, default=0.004, help="Zeitstempel-Jitter (
 p.add_argument("--seed", type=int, default=1)
 p.add_argument("--ausgabe", default="synthetisch.csv")
 a = p.parse_args()
+# relative Ausgabepfade gelten immer relativ zu diesem Ordner (Analyse/), egal von wo das Skript gestartet wird
+a.ausgabe = os.path.join(os.path.dirname(os.path.abspath(__file__)), a.ausgabe)
 rng = random.Random(a.seed)
 
 t_on = a.vorlauf
