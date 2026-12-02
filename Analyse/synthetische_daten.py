@@ -1,65 +1,100 @@
 #!/usr/bin/env python3
 """Erzeugt eine synthetische CSV im Format des IO-Link Monitors (induktiv, kalibriert).
 
-Ablauf: konstanter Anfang -> Einschalten (Welle läuft an) -> Dauerbetrieb (leicht unsauberer Sinus) -> konstantes Ende.
-Dazu eine *_wahrheit.json mit den echten Werten (Einschaltzeit, Max/Min) zum Gegenprüfen späterer Auswertungen.
+Ablauf: konstanter Anfang -> Einschalten (Welle läuft an) -> Dauerbetrieb (leicht unsauberer Sinus) -> Abschalten -> konstantes Ende.
+
+Dateien (alle im Ordner Analyse/):
+  <name>_einstellungen.json  EINGABE. Hier die Werte ändern. Wird nie überschrieben; fehlt sie, wird sie mit Standardwerten angelegt.
+  <name>.csv                 AUSGABE, wird bei jedem Lauf neu geschrieben.
+  <name>_wahrheit.json       AUSGABE: die echten Werte (Einschaltzeit, Max/Min) zum Gegenprüfen, wird bei jedem Lauf neu geschrieben.
+Kommandozeilen-Optionen (z. B. --phase-grad 90) überschreiben die Einstellungen nur für diesen Lauf.
 """
-import argparse, csv, json, os
+import argparse, csv, json, os, math, random
 from datetime import datetime
-import math, random
 
-p = argparse.ArgumentParser()
-p.add_argument("--phase-grad", type=float, default=0.0, help="Startphase der Welle beim Einschalten in Grad")
-p.add_argument("--freq", type=float, default=1 / 60, help="Schwingfrequenz in Hz")
-p.add_argument("--polling-ms", type=float, default=60.0, help="Polling-Intervall zwischen Messpunkten in ms (60 ms = 16,67 Hz wie die echten Daten)")
-p.add_argument("--vorlauf", type=float, default=30.0, help="konstanter Anfang in s")
-p.add_argument("--anlauf", type=float, default=90.0, help="Dauer des Anlaufs in s")
-p.add_argument("--betrieb", type=float, default=300.0, help="Dauerbetrieb in s")
-p.add_argument("--auslauf", type=float, default=10.0, help="Dauer des Abschaltens in s")
-p.add_argument("--nachlauf", type=float, default=30.0, help="konstantes Ende in s")
-p.add_argument("--offset", type=float, default=2.0, help="Mittellage in mm")
-p.add_argument("--amplitude", type=float, default=0.5, help="Amplitude Grundwelle in mm")
-p.add_argument("--rauschen", type=float, default=0.004, help="Rauschen (Standardabw.) in mm")
-p.add_argument("--jitter", type=float, default=0.004, help="Zeitstempel-Jitter (Std.abw.) in s")
-p.add_argument("--seed", type=int, default=1)
-p.add_argument("--ausgabe", default="synthetisch.csv")
+# JSON-Schlüssel: (Standardwert, Kommandozeilen-Option, Beschreibung)
+EINSTELLUNGEN = {
+    "freq_hz":           (1 / 60, "--freq",         "Schwingfrequenz in Hz"),
+    "polling_ms":        (60.0,   "--polling-ms",   "Polling-Intervall zwischen Messpunkten in ms (60 ms = 16,67 Hz wie die echten Daten)"),
+    "phase_start_grad":  (0.0,    "--phase-grad",   "Startphase der Welle beim Einschalten in Grad"),
+    "einschaltzeit_s":   (30.0,   "--einschalten",  "Zeitpunkt des Einschaltens in s (davor konstant)"),
+    "anlauf_dauer_s":    (90.0,   "--anlauf",       "Dauer des Anlaufs in s (0 = sofort volle Amplitude)"),
+    "abschalten_s":      (420.0,  "--abschalten",   "Zeitpunkt des Abschaltens in s"),
+    "auslauf_dauer_s":   (10.0,   "--auslauf",      "Dauer des Abschaltens in s"),
+    "nachlauf_s":        (30.0,   "--nachlauf",     "konstantes Ende nach dem Abschalten in s"),
+    "offset_mm":         (2.0,    "--offset",       "Mittellage in mm"),
+    "amplitude_mm":      (0.5,    "--amplitude",    "Amplitude der Grundwelle in mm"),
+    "rauschen_mm":       (0.004,  "--rauschen",     "Rauschen (Standardabw.) in mm"),
+    "jitter_s":          (0.0,    "--jitter",       "Zeitstempel-Jitter (Std.abw.) in s, 0 = exaktes Raster wie in den echten Daten"),
+    "seed":              (1,      "--seed",         "Zufalls-Startwert"),
+}
+
+ordner = os.path.dirname(os.path.abspath(__file__))
+p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+for key, (std, opt, hilfe) in EINSTELLUNGEN.items():
+    p.add_argument(opt, dest=key, type=type(std), default=None, help=f"{hilfe} (Standard {std:g})")
+p.add_argument("--ausgabe", default="synthetisch.csv", help="Name der CSV im Ordner Analyse/")
 a = p.parse_args()
-# relative Ausgabepfade gelten immer relativ zu diesem Ordner (Analyse/), egal von wo das Skript gestartet wird
-a.ausgabe = os.path.join(os.path.dirname(os.path.abspath(__file__)), a.ausgabe)
-rng = random.Random(a.seed)
 
-t_on = a.vorlauf
-t_full = t_on + a.anlauf
-t_off = t_full + a.betrieb
-t_end = t_off + a.auslauf + a.nachlauf
-phi0 = math.radians(a.phase_grad)
+csv_pfad = os.path.join(ordner, a.ausgabe)  # absolute Pfade bleiben absolut
+basis = csv_pfad[:-4] if csv_pfad.endswith(".csv") else csv_pfad
+einst_pfad, wahrheit_pfad = basis + "_einstellungen.json", basis + "_wahrheit.json"
+
+if os.path.exists(einst_pfad):
+    with open(einst_pfad, encoding="utf-8") as f:
+        datei = json.load(f)
+    einst_status = "gelesen"
+else:
+    datei = {k: v[0] for k, v in EINSTELLUNGEN.items()}
+    with open(einst_pfad, "w", encoding="utf-8") as f:
+        json.dump(datei, f, indent=2, ensure_ascii=False)
+    einst_status = "neu mit Standardwerten angelegt"
+
+s, ueberschrieben = {}, []
+for key, (std, opt, _) in EINSTELLUNGEN.items():
+    cli = getattr(a, key)
+    s[key] = type(std)(cli if cli is not None else datei.get(key, std))
+    if cli is not None:
+        ueberschrieben.append(f"{opt} {cli:g}")
+unbekannt = [k for k in datei if k not in EINSTELLUNGEN]
+if unbekannt:
+    print(f"Warnung: unbekannte Schlüssel in {os.path.basename(einst_pfad)} werden ignoriert: {', '.join(unbekannt)}")
+
+rng = random.Random(s["seed"])
+t_on = s["einschaltzeit_s"]
+t_full = t_on + s["anlauf_dauer_s"]
+t_off = s["abschalten_s"]
+t_end = t_off + s["auslauf_dauer_s"] + s["nachlauf_s"]
+if t_off < t_full:
+    raise SystemExit(f"Fehler: abschalten_s ({t_off:g}) liegt vor dem Ende des Anlaufs ({t_full:g} = einschaltzeit_s + anlauf_dauer_s).")
+phi0 = math.radians(s["phase_start_grad"])
 
 def smooth(x):  # 0..1 sanfter Anstieg
     x = min(max(x, 0.0), 1.0)
     return x * x * (3 - 2 * x)
 
 def signal(t):
-    env = smooth((t - t_on) / a.anlauf) * (1 - smooth((t - t_off) / a.auslauf))
-    ph = 2 * math.pi * a.freq * (t - t_on) + phi0
-    # nicht ganz perfekter Sinus: 2. und 3. Oberwelle, leichte Asymmetrie
-    wave = (math.sin(ph) + 0.12 * math.sin(2 * ph + 0.7) + 0.05 * math.sin(3 * ph - 0.4))
-    return a.offset + a.amplitude * env * wave
+    env = smooth((t - t_on) / max(s["anlauf_dauer_s"], 1e-9)) * (1 - smooth((t - t_off) / max(s["auslauf_dauer_s"], 1e-9)))
+    ph = 2 * math.pi * s["freq_hz"] * (t - t_on) + phi0
+    # nicht ganz perfekter Sinus: 2. und 3. Oberwelle
+    wave = math.sin(ph) + 0.12 * math.sin(2 * ph + 0.7) + 0.05 * math.sin(3 * ph - 0.4)
+    return s["offset_mm"] + s["amplitude_mm"] * env * wave
 
-# Zeitachse mit Jitter, Start auf "echter" Unix-Zeit
-dt = a.polling_ms / 1000
+# Zeitachse mit (optionalem) Jitter, Start auf "echter" Unix-Zeit
+dt = s["polling_ms"] / 1000
 n = int(t_end / dt)
 t, letzte = [], -1.0
 for i in range(n):
-    ti = max(i * dt + rng.gauss(0, a.jitter), letzte)
+    ti = max(i * dt + rng.gauss(0, s["jitter_s"]), letzte)
     t.append(ti)
     letzte = ti
-mm = [signal(ti) + rng.gauss(0, a.rauschen) + 0.0002 * ti for ti in t]  # winzige Drift
+mm = [signal(ti) + rng.gauss(0, s["rauschen_mm"]) + 0.0002 * ti for ti in t]  # winzige Drift
 digits = [round(m * 4000) for m in mm]  # 16 Bit, 1 digit = 0,25 µm
 mm_q = [d / 4000 for d in digits]
 unix0 = datetime(2026, 12, 2, 10, 0, 0).timestamp()
 
 dez = lambda x, d: f"{x:.{d}f}".replace(".", ",")
-with open(a.ausgabe, "w", newline="", encoding="utf-8-sig") as f:
+with open(csv_pfad, "w", newline="", encoding="utf-8-sig") as f:
     w = csv.writer(f, delimiter=";")
     w.writerow(["zeitstempel", "unix_zeit", "abstand_mm", "rohwert_digits", "schaltausgang", "rohwert_hex",
                 "SYNTHETISCH: dekodierung bit 0+16 unsigned; 4000 digits = 1 mm"])
@@ -68,21 +103,17 @@ with open(a.ausgabe, "w", newline="", encoding="utf-8-sig") as f:
         w.writerow([datetime.fromtimestamp(ts).isoformat(timespec="milliseconds"), f"{ts:.3f}",
                     dez(m, 4), d, "", f"{d:04X}"])
 
-# Wahrheit: Max/Min der rauschfreien Kurve im Dauerbetrieb
+# Wahrheit: Max/Min der rauschfreien Kurve im Dauerbetrieb (nach dem Anlauf)
 tf = [t_full + k * 0.001 for k in range(int((t_off - t_full) / 0.001))]
 sv = [signal(x) for x in tf]
 imax, imin = sv.index(max(sv)), sv.index(min(sv))
-wahrheit = dict(freq_hz=a.freq, polling_ms=a.polling_ms, phase_start_grad=a.phase_grad, einschaltzeit_s=t_on, anlauf_ende_s=t_full,
-                abschalten_s=t_off, unix_start=unix0, max_mm=sv[imax], min_mm=sv[imin],
-                t_max_s=tf[imax], t_min_s=tf[imin], offset_mm=a.offset)
-json_pfad = a.ausgabe.replace(".csv", "_wahrheit.json")
-if os.path.exists(json_pfad):  # vorhandene Wahrheitsdatei nie überschreiben
-    json_status = "bereits vorhanden, NICHT überschrieben (löschen, wenn neu erzeugt werden soll)"
-else:
-    with open(json_pfad, "w", encoding="utf-8") as f:
-        json.dump(wahrheit, f, indent=2)
-    json_status = "neu angelegt"
-print(f"CSV:  {a.ausgabe}  ({n} Zeilen, {t_end:.0f} s, Polling {a.polling_ms:g} ms = {1/dt:.2f} Hz, Startphase {a.phase_grad:g}°)")
-print(f"JSON: {json_pfad}  ({json_status})")
-print(f"Wahrheit der Datei: Max {wahrheit['max_mm']:.4f} mm bei {wahrheit['t_max_s']:.2f} s, Min {wahrheit['min_mm']:.4f} mm bei {wahrheit['t_min_s']:.2f} s, Einschalten bei {t_on:g} s")
+wahrheit = dict(einschaltzeit_s=t_on, anlauf_ende_s=t_full, abschalten_s=t_off, unix_start=unix0,
+                max_mm=sv[imax], min_mm=sv[imin], t_max_s=tf[imax], t_min_s=tf[imin], verwendete_einstellungen=s)
+with open(wahrheit_pfad, "w", encoding="utf-8") as f:
+    json.dump(wahrheit, f, indent=2, ensure_ascii=False)
+
+print(f"Einstellungen: {einst_pfad} ({einst_status})" + (f", überschrieben per Option: {', '.join(ueberschrieben)}" if ueberschrieben else ""))
+print(f"CSV:     {csv_pfad}  ({n} Zeilen, {t_end:.0f} s, Polling {s['polling_ms']:g} ms = {1/dt:.2f} Hz, Startphase {s['phase_start_grad']:g}°)")
+print(f"Wahrheit: {wahrheit_pfad}")
+print(f"Max {wahrheit['max_mm']:.4f} mm bei {wahrheit['t_max_s']:.2f} s, Min {wahrheit['min_mm']:.4f} mm bei {wahrheit['t_min_s']:.2f} s, Einschalten bei {t_on:g} s")
 print("✔ Generierung erfolgreich")
