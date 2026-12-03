@@ -1,9 +1,10 @@
-# wbk-data-analysis: Kurzfassung für Claude
+# wbk-data-analysis: summary for Claude
 
-- **Überblick über das ganze Projekt (Monitor, Generator für synthetische Daten, Analyse-Notebook, CSV-Format, offene Punkte): `README.md` im Projektordner – zuerst lesen.**
-- Enthält den **IO-Link Monitor** (`IO-Link Monitor/`): Live-Anzeige, Kalibrierung und CSV-Export für IO-Link-Sensoren am ifm AL1102. Vollständige Doku und Technik: `IO-Link Monitor/README.md`.
-- Läuft der Monitor, beantwortet der Master keine zweite Verbindung. Kennlinie gibt es doppelt (`kal_funktion()` Python, `kalFunktion()` JS): beide anpassen.
-- Deutsch, knapp. Befehle selbst ausführen; `sudo` im Terminal-Tab starten, Niklas tippt das Passwort.
+- **Overview of the whole project (monitor, generator for synthetic data, analysis notebook, CSV format, open points): `README.md` in the project folder – read first.**
+- Contains the **IO-Link Monitor** (`IO-Link Monitor/`): live display, calibration and CSV export for IO-Link sensors on the ifm AL1102. Full documentation and technical details: `IO-Link Monitor/README.md`.
+- While the monitor is running, the master does not answer a second connection. The characteristic curve exists twice (`kal_funktion()` Python, `kalFunktion()` JS): change both.
+- Language: the monitor (code, UI, docs) stays German; everything else in the repo is in English.
+- Reply in German, briefly. Run commands yourself; start `sudo` in the terminal tab, Niklas types the password.
 
-## Übergabe in Anytype
-Projektstand im Anytype-Space „Claude Gedächtnis“: Übergabe „IO-Link Monitor: Stand, Hardware und Technik“ (Projekt „IO-Link Monitor (WBK)“). Am Ende größerer Aufgaben die Übergabe aktualisieren (`/uebergabe`), bei Änderungen am Stand auch die README.
+## Handover in Anytype
+Project status in the Anytype space „Claude Gedächtnis“: handover „IO-Link Monitor: Stand, Hardware und Technik“ (project „IO-Link Monitor (WBK)“). At the end of larger tasks update the handover (`/uebergabe`), and the README too when the status changes.

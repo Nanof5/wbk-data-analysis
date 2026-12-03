@@ -1,105 +1,106 @@
 # wbk-data-analysis
 
-Messen, Erzeugen und Auswerten von Abstandsmessungen eines induktiven Sensors an einem schwingenden Bauteil.
-Drei Teile, die über **CSV-Dateien im selben Format** zusammenhängen:
+Measuring, generating and analyzing distance measurements of an inductive sensor on an oscillating part.
+Three parts, connected through **CSV files in the same format**:
 
 ```
-IO-Link Monitor  ──►  CSV (echte Messung)  ──┐
-                                             ├──►  csv_analysing.ipynb  ──►  Start/Ende, harmonischer Fit, Max/Min
-Generator        ──►  CSV (synthetisch)    ──┘
+IO-Link Monitor  ──►  CSV (real measurement)  ──┐
+                                                ├──►  csv_analysing.ipynb  ──►  start/end, harmonic fit, max/min
+Generator        ──►  CSV (synthetic)         ──┘
 ```
 
-| Teil | Ordner / Datei | Aufgabe |
+| Part | Folder / file | Purpose |
 |---|---|---|
-| **Monitor** | `IO-Link Monitor/` | Sensoren am ifm-Master live anzeigen, kalibrieren, als CSV exportieren |
-| **Generator** | `Analyse/synthetische_daten.py` | Künstliche CSV mit bekannter „Wahrheit“ erzeugen, um die Auswertung zu testen |
-| **Analyse** | `csv_analysing.ipynb` | Schwingung in der CSV finden, mit Sinus + Oberwellen fitten, Max/Min bestimmen |
+| **Monitor** | `IO-Link Monitor/` | Show sensors on the ifm master live, calibrate them, export as CSV (UI and docs in German) |
+| **Generator** | `Analysis/synthetic_data.py` | Create an artificial CSV with a known "truth" to test the analysis |
+| **Analysis** | `csv_analysing.ipynb` | Find the oscillation in the CSV, fit it with sine + overtones, determine max/min |
 
-## Aufbau des Ordners
+## Folder structure
 
-| Pfad | Inhalt |
+| Path | Content |
 |---|---|
-| `IO-Link Monitor/` | Monitor (Python, nur Standardbibliothek), Starter für Linux/macOS/Windows, eigene `README.md` mit allen Details |
-| `Analyse/synthetische_daten.py` | Generator |
-| `Analyse/synthetisch_einstellungen.json` | **Eingabe** des Generators (Werte hier ändern) |
-| `Analyse/synthetisch.csv` | **Ausgabe** des Generators, wird bei jedem Lauf neu geschrieben |
-| `Analyse/synthetisch_wahrheit.json` | **Ausgabe** des Generators: die echten Werte zum Gegenprüfen |
-| `csv_analysing.ipynb` | Auswertung (Jupyter-Notebook, läuft in VS Code) |
-| `Input_csv/inductive_1.csv` | echte Messung (ca. 2 190 Zeilen, 60 ms Raster) |
-| `sensor_zahnrad_messwerte.csv`, `sensor_zahnrad_plot.png` | ältere Messdaten (`Zeit_ms,Abstand_mm,Spannung_V`, 1 000 Zeilen) samt Plot, vom Notebook nicht verwendet |
+| `IO-Link Monitor/` | Monitor (Python, standard library only), launchers for Linux/macOS/Windows, its own `README.md` with all details |
+| `Analysis/synthetic_data.py` | Generator |
+| `Analysis/synthetic_settings.json` | **Input** of the generator (change values here) |
+| `Analysis/synthetic.csv` | **Output** of the generator, rewritten on every run |
+| `Analysis/synthetic_truth.json` | **Output** of the generator: the true values for cross-checking |
+| `csv_analysing.ipynb` | Analysis (Jupyter notebook, runs in VS Code) |
+| `Input_csv/inductive_1.csv` | Real measurement (about 2,190 rows, 60 ms grid) |
+| `sensor_gear_measurements.csv`, `sensor_gear_plot.png` | Older measurement data (`Time_ms,Distance_mm,Voltage_V`, 1,000 rows) with plot, not used by the notebook |
 
-## Das gemeinsame CSV-Format
+## The shared CSV format
 
-Vom Monitor exportiert und vom Generator nachgebaut: `;`-getrennt, Dezimalkomma, UTF-8 mit BOM.
+Exported by the monitor and replicated by the generator: `;`-separated, decimal comma, UTF-8 with BOM.
+The column names are German because the monitor writes them that way.
 
-| Spalte | Bedeutung |
+| Column | Meaning |
 |---|---|
-| `zeitstempel` | ISO-Zeit mit Millisekunden |
-| `unix_zeit` | Unix-Zeit in Sekunden (Punkt als Dezimalzeichen) – daraus rechnet das Notebook die Zeitachse |
-| `abstand_mm` | kalibrierter Abstand in mm |
-| `rohwert_digits`, `rohwert_hex` | Rohwert aus den IO-Link-Prozessdaten |
-| `schaltausgang` | Schaltbit, falls eingestellt (sonst leer) |
-| letzte Spalte | Dekodierung und Kalibrierung, mit der die Datei entstand |
+| `zeitstempel` | Timestamp: ISO time with milliseconds |
+| `unix_zeit` | Unix time in seconds (dot as decimal separator); the notebook derives the time axis from it |
+| `abstand_mm` | Distance: calibrated, in mm |
+| `rohwert_digits`, `rohwert_hex` | Raw value from the IO-Link process data |
+| `schaltausgang` | Switching output bit, if configured (otherwise empty) |
+| last column | Decoding and calibration the file was created with |
 
-Beim Monitor folgen bei aktivem Referenzsensor weitere Spalten mit Präfix `ref_`. Das Notebook braucht nur `unix_zeit` und `abstand_mm`.
+With an active reference sensor, the monitor adds further columns with the prefix `ref_`. The notebook only needs `unix_zeit` and `abstand_mm`.
 
 ## 1. IO-Link Monitor
 
-Webdashboard (Standard `http://localhost:8080`) für IO-Link-Sensoren an einem **ifm AL1102**-Master (IoT-Core-API über HTTP).
+Web dashboard (default `http://localhost:8080`) for IO-Link sensors on an **ifm AL1102** master (IoT Core API over HTTP).
 
-- **Ansichten:** Temperatur (autosen AT001), Induktiv (Abstandskalibrierung), Referenz (zweiter induktiver Sensor), Verbindung (Master, Ports, Netzwerk).
-- **Funktionen:** Live-Graph, Min/Max/Rauschen, Kalibrierung (Temperatur 1-/2-Punkt/manuell; induktiv stückweise linear oder Ausgleichsgerade, Nullpunkt), Prozessdaten-Dekodierung, CSV-Export.
-- **Start:** `IO-Link Monitor/Start_Linux.sh`, `Start_macOS.command` oder `Start_Windows.bat`, direkt `python3 iolink_monitor.py`.
-- **Grenze:** über die IoT-Core-API sind höchstens ca. **16,7 Hz** (60 ms pro Anfrage) möglich.
-- Läuft der Monitor, beantwortet der Master keine zweite Verbindung.
-- Hardware, Netzwerk, API, Bedienung, Teststand: **`IO-Link Monitor/README.md`**.
+- **Views:** Temperatur (temperature, autosen AT001), Induktiv (inductive, distance calibration), Referenz (reference, second inductive sensor), Verbindung (connection: master, ports, network).
+- **Features:** live graph, min/max/noise, calibration (temperature 1-/2-point/manual; inductive piecewise linear or best-fit line, zero point), process data decoding, CSV export.
+- **Start:** `IO-Link Monitor/Start_Linux.sh`, `Start_macOS.command` or `Start_Windows.bat`, or directly `python3 iolink_monitor.py`.
+- **Limit:** the IoT Core API allows at most about **16.7 Hz** (60 ms per request).
+- While the monitor is running, the master does not answer a second connection.
+- Hardware, network, API, operation, test status: **`IO-Link Monitor/README.md`** (German).
 
-## 2. Generator für synthetische Daten
+## 2. Generator for synthetic data
 
-`Analyse/synthetische_daten.py` erzeugt eine CSV im Monitor-Format mit einem Ablauf wie in der echten Messung:
-**konstanter Anfang → Einschalten (optional mit Anlauf) → Dauerbetrieb → Abschalten → konstantes Ende.**
+`Analysis/synthetic_data.py` creates a CSV in the monitor format with a sequence like in the real measurement:
+**constant start → switch-on (optionally with ramp-up) → steady operation → switch-off → constant end.**
 
 ```bash
-python3 Analyse/synthetische_daten.py                # liest Analyse/synthetisch_einstellungen.json
-python3 Analyse/synthetische_daten.py --phase-grad 90   # Option überschreibt nur für diesen Lauf
+python3 Analysis/synthetic_data.py                  # reads Analysis/synthetic_settings.json
+python3 Analysis/synthetic_data.py --phase-deg 90   # option overrides for this run only
 ```
 
-- **Einstellungen** stehen in `synthetisch_einstellungen.json` (fehlt sie, wird sie mit Standardwerten angelegt). Aktuell: 1/60 Hz, 60 ms Polling, Einschalten bei 60 s ohne Anlauf, Abschalten bei 360 s, Mittellage 2,0 mm, Amplitude 0,5 mm, Rauschen 0,004 mm.
-- **Signal:** Grundwelle plus 2. und 3. Oberwelle (12 % und 5 %, also kein perfekter Sinus), Rauschen, winzige Drift (0,0002 mm/s) und Quantisierung auf 1 digit = 0,25 µm.
-- **Weitere Einstellungen:** Startphase, Anlauf- und Auslaufdauer, Nachlauf, Zeitstempel-Jitter, Zufalls-Startwert (`--help` zeigt alle Optionen).
-- **`synthetisch_wahrheit.json`:** Einschaltzeit, Abschaltzeit, Max/Min und deren Zeitpunkte der **rauschfreien** Kurve im Dauerbetrieb. Damit lässt sich prüfen, ob die Analyse richtig liegt (die Drift ist dort nicht enthalten).
+- **Settings** are in `synthetic_settings.json` (if missing, it is created with default values). Currently: 1/60 Hz, 60 ms polling, switch-on at 60 s without ramp-up, switch-off at 360 s, center position 2.0 mm, amplitude 0.5 mm, noise 0.004 mm.
+- **Signal:** fundamental plus 2nd and 3rd harmonic (12 % and 5 %, so not a perfect sine), noise, tiny drift (0.0002 mm/s) and quantization to 1 digit = 0.25 µm.
+- **Further settings:** start phase, ramp-up and ramp-down duration, trailing time, timestamp jitter, random seed (`--help` shows all options).
+- **`synthetic_truth.json`:** switch-on time, switch-off time, max/min and their times for the **noise-free** curve in steady operation. This lets you check whether the analysis is correct (the drift is not included there).
 
-## 3. Analyse (`csv_analysing.ipynb`)
+## 3. Analysis (`csv_analysing.ipynb`)
 
-Voraussetzung: Python mit `pandas`, `numpy`, `matplotlib` und Jupyter (z. B. VS Code mit Python-Kernel).
-Die Zellen laufen **der Reihe nach** und bauen aufeinander auf.
+Requirement: Python with `pandas`, `numpy`, `matplotlib` and Jupyter (e.g. VS Code with a Python kernel).
+The cells run **in order** and build on each other.
 
-| Zelle | Aufgabe | Einstellungen |
+| Cell | Purpose | Settings |
 |---|---|---|
-| 0 | CSV einlesen (`folder`, Dateiname), `zeit_ms` = ms seit Messstart, Hilfsfunktion `display_df` für alle Plots | `nur_punkte` (nur echte Messpunkte mit dünner Linie) |
-| 1 | Ab der ersten Zeile unter 6 mm schneiden (Sensor „im Messbereich“) | – |
-| 2 | Zeitbereich von Hand begrenzen | `manual_offset` (links), `manual_offset_ende` (rechts, `None` = bis Ende), jeweils ms seit Messstart |
-| 3 | **Startpunkt und Endpunkt** finden | `sprung_mm`, `fenster_ms`, `rausch_mm`, `messfenster_ms` |
-| 4 | **Harmonischer Fit** (Sinus + Oberwellen) mit Max/Min, Amplituden pro Harmonischer, Plot | `frequenz_hz`, `n_oberwellen` |
-| 5 | **Perioden übereinandergelegt** (Phase = Zeit modulo Periode), Fit darübergelegt | – |
-| 6 | **Position der Extremwerte** aus dem Fit: Zeitpunkte je Periode und Phase in Grad, Startpunkt = 0° | – |
+| 0 | Read the CSV (`folder`, file name), `time_ms` = ms since measurement start, helper function `display_df` for the plots | `points_only` (only real samples with a thin line) |
+| 1 | Cut from the first row below 6 mm (sensor "in measuring range") | – |
+| 2 | Limit the time range by hand | `manual_offset` (left), `manual_offset_end` (right, `None` = until the end), both in ms since measurement start |
+| 3 | Find **start point and end point** | `step_mm`, `search_window_ms`, `noise_mm`, `measure_window_ms` |
+| 4 | **Harmonic fit** (sine + overtones) with max/min, amplitude per harmonic, plot | `frequency_hz`, `n_harmonics` |
+| 5 | **Periods overlaid** (phase = time modulo period), fit drawn on top | – |
+| 6 | **Position of the extrema** from the fit: times per period and phase in degrees, start point = 0° | – |
 
-**Startpunkt (Zelle 3):** Über ein gleitendes Zeitfenster wird der erste Moment gesucht, an dem die Änderung `sprung_mm` überschreitet. Von dort geht die Suche zurück zum **Knick** zwischen geradem Stück und Schwingung: Startpunkt ist der letzte Punkt, der noch höchstens `rausch_mm` vom geraden Grundniveau abweicht. Der Endpunkt ist der erste Messwert `messfenster_ms` nach dem Startpunkt. Das Fenster `fenster_ms` muss das gerade Stück vor dem Knick einschließen.
+**Start point (cell 3):** A sliding time window is used to find the first moment at which the change exceeds `step_mm`. From there the search goes back to the **knee** between the flat part and the oscillation: the start point is the last point that deviates at most `noise_mm` from the flat base level. The end point is the first sample `measure_window_ms` after the start point. The window `search_window_ms` must include the flat part before the knee.
 
-**Fit (Zelle 4):** Gefittet wird nur der Bereich zwischen Start- und Endpunkt. Weil die Frequenz bekannt ist, ist der Fit linear (Kleinste Quadrate auf Konstante plus cos/sin je Harmonischer), ohne Raten und ohne Konvergenzprobleme. Max und Min kommen aus der **gefitteten Kurve** über eine Periode, nicht aus einzelnen Messpunkten. `n_oberwellen` klein halten (z. B. 3), sonst wird Rauschen mitgefittet. Bei `frequenz_hz = None` schätzt die Zelle die Frequenz grob aus den Daten; besser selbst eintragen.
+**Fit (cell 4):** Only the section between start and end point is fitted. Because the frequency is known, the fit is linear (least squares on a constant plus cos/sin per harmonic), without guessing and without convergence problems. Max and min come from the **fitted curve** over one period, not from individual samples. Keep `n_harmonics` small (e.g. 3), otherwise noise gets fitted. With `frequency_hz = None` the cell roughly estimates the frequency from the data; better enter it yourself.
 
-**Perioden-Plot (Zelle 5):** Jeder Punkt wird bei seiner Phase einsortiert und nach Periodennummer eingefärbt. Liegen die Farben aufeinander, stimmen Frequenz und Zeitstempel. Fächern sie auf, ist die Frequenz leicht falsch oder das Signal driftet.
+**Period plot (cell 5):** Every point is sorted in at its phase and colored by period number. If the colors lie on top of each other, frequency and timestamps are correct. If they fan out, the frequency is slightly wrong or the signal drifts.
 
-### Auf echte Daten umstellen
-Das Notebook liest aktuell `Analyse/synthetisch.csv`. Für echte Daten in Zelle 0 `folder = "Input_csv/"` und den Dateinamen (z. B. `inductive_1.csv`) setzen und die Frequenz in Zelle 4 anpassen. An `inductive_1.csv` mit 1/60 Hz und 3 Harmonischen ergab der Fit R² ≈ 0,998; die Spitzen steigen dort über fünf Perioden leicht an (Drift), den ein fester Sinus nicht abbildet.
+### Switching between data sources
+The notebook currently reads `Input_csv/inductive_1.csv`. For synthetic data set `folder = "Analysis/"` and the file name `synthetic.csv` in cell 0, and adjust the frequency in cell 4 if needed. On `inductive_1.csv` with 1/60 Hz and 3 harmonics the fit gave R² ≈ 0.998; the peaks there rise slightly over five periods (drift), which a fixed sine does not model.
 
-## Annahmen und Grenzen
-- Zeitstempel stimmen, Frequenz ist bekannt und genau eingestellt. Sonst verschmiert das Übereinanderlegen.
-- Der Fit enthält keinen Trend. Max/Min sind Mittelwerte über alle Perioden, nicht pro Periode.
-- Zelle 1 setzt voraus, dass die Messung unter 6 mm beginnt.
-- Die Abtastung von 60 ms (16,7 Hz) begrenzt die zeitliche Auflösung schneller Signale.
+## Assumptions and limits
+- Timestamps are correct, the frequency is known and set precisely. Otherwise the overlay smears.
+- The fit contains no trend. Max/min are averages over all periods, not per period.
+- Cell 1 assumes that the measurement starts below 6 mm.
+- Sampling at 60 ms (16.7 Hz) limits the time resolution of fast signals.
 
-## Offene Punkte
-- **Einschaltzeitpunkt** bestimmen: Fit auf den stabilen Betrieb, dann die Abweichung zurückverfolgen, bis das Signal „ausbricht“. Der Generator liefert dafür die Wahrheit (`einschaltzeit_s`).
-- **Zeitposition der Extrema:** der Fit liefert sie jetzt (Zelle 6); ein numerischer Vergleich mit den Extrema der Messdaten pro Periode fehlt noch.
-- **Phasendifferenz** zweier nacheinander aufgenommener Messungen über den Referenzsensor (siehe `IO-Link Monitor/README.md`) ist im Notebook noch nicht eingebaut.
+## Open points
+- Determine the **switch-on time**: fit the stable operation, then trace the deviation backwards until the signal "breaks away". The generator provides the truth for this (`switch_on_s`).
+- **Time position of the extrema:** the fit now provides it (cell 6); a numerical comparison with the extrema of the measured data per period is still missing.
+- The **phase difference** of two measurements recorded one after the other via the reference sensor (see `IO-Link Monitor/README.md`) is not yet built into the notebook.

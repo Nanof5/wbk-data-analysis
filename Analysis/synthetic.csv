@@ -1,4 +1,4 @@
-﻿zeitstempel;unix_zeit;abstand_mm;rohwert_digits;schaltausgang;rohwert_hex;"SYNTHETISCH: dekodierung bit 0+16 unsigned; 4000 digits = 1 mm"
+﻿zeitstempel;unix_zeit;abstand_mm;rohwert_digits;schaltausgang;rohwert_hex;"SYNTHETIC: decoding bit 0+16 unsigned; 4000 digits = 1 mm"
 2026-12-02T10:00:00.000;1796202000.000;2,0005;8002;;1F42
 2026-12-02T10:00:00.060;1796202000.060;2,0008;8003;;1F43
 2026-12-02T10:00:00.120;1796202000.120;1,9965;7986;;1F32
