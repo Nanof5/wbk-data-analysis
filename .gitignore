@@ -1,0 +1,26 @@
+# Operating system files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Python caches and virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Windows EXE build (IO-Link Monitor/Windows_EXE_bauen.bat)
+build/
+dist/
+*.spec
+*.exe
+
+# Temporary files, logs, editor backups
+*.tmp
+*.log
+*.bak
+*.swp
+*~
