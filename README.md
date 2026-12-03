@@ -26,7 +26,6 @@ Generator        ──►  CSV (synthetic)         ──┘
 | `Analysis/synthetic_truth.json` | **Output** of the generator: the true values for cross-checking |
 | `csv_analysing.ipynb` | Analysis (Jupyter notebook, runs in VS Code) |
 | `Input_csv/inductive_1.csv` | Real measurement (about 2,190 rows, 60 ms grid) |
-| `sensor_gear_measurements.csv`, `sensor_gear_plot.png` | Older measurement data (`Time_ms,Distance_mm,Voltage_V`, 1,000 rows) with plot, not used by the notebook |
 
 ## The shared CSV format
 
