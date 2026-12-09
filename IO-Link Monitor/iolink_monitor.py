@@ -138,13 +138,22 @@ def sensor_standard(schaltbit):
         "port": 0,
         # Bit-Offset wie in der IODD: gezaehlt ab dem niederwertigsten Bit der gesamten Prozessdaten
         "dekoder": {"bitoffset": 0, "bitlaenge": 16, "signed": False, "faktor": 1.0, "einheit": "digits",
-                    "schaltbit": schaltbit},
+                    "schaltbit": schaltbit, "ungueltig_ab": None},
         "kal": {"modus": "stueckweise", "punkte": [], "tara": None, "geaendert": ""},
     }
 
 
-# Messsensor oben, Referenzsensor (Index) unter "referenz" mit denselben Einstellungen
-IND_STANDARD = dict(sensor_standard(-1), referenz=sensor_standard(0))
+# Messsensor oben, Referenzsensor (Index) unter "referenz" mit denselben Einstellungen (beide ohne Schaltbit)
+IND_STANDARD = dict(sensor_standard(-1), referenz=sensor_standard(-1))
+
+# Herstellerwerte Baumer IR12.D06L (laut IODD Baumer-IRxxDxxL_ID2001, ProcessDataIn): 32 Bit, Messwert = Bits 16-31
+# (Int16, Einheit "keine", linearisiert), Bits 0-7 Schalt-/Alarmbits. Die IODD nennt keine mm-Formel: der Wertebereich
+# der Eingangsskala ist 0...32759 (ab 32760 Sonderwerte, z. B. 0x7FF8 = kein Objekt; wird als 32759 = 6 mm angezeigt). Die mm-Umrechnung ist
+# NOMINELL angenommen: 0...32759 Digits = 0...6 mm (Messbereich Sd laut Datenblatt) - gut fuer "konstant", nicht fuer "absolut genau".
+HERSTELLER_DEKODER = {"bitoffset": 16, "bitlaenge": 16, "signed": True, "faktor": 1.0, "einheit": "digits",
+                      "schaltbit": -1, "ungueltig_ab": 32760}
+HERSTELLER_BEREICH = 32759                       # letzter gueltiger Messwert (Digits)
+HERSTELLER_STEIGUNG = 6.0 / HERSTELLER_BEREICH   # mm pro Digit (nominell)
 
 
 def ind_laden():
@@ -183,7 +192,8 @@ def ind_speichern():
 def dekoder_pruefen(d):
     d = {"bitoffset": int(d["bitoffset"]), "bitlaenge": int(d["bitlaenge"]), "signed": bool(d["signed"]),
          "faktor": float(d["faktor"]), "einheit": str(d.get("einheit", "")).strip()[:20],
-         "schaltbit": int(d.get("schaltbit", -1))}
+         "schaltbit": int(d.get("schaltbit", -1)),
+         "ungueltig_ab": None if d.get("ungueltig_ab") in (None, "") else int(d["ungueltig_ab"])}
     if not 0 <= d["bitoffset"] <= 255 or not 1 <= d["bitlaenge"] <= 64:
         raise ValueError("Startbit 0…255, Bitlänge 1…64")
     if d["faktor"] == 0 or not math.isfinite(d["faktor"]):
@@ -201,12 +211,17 @@ def dekodiere_ind(hexwert, d):
     x = (v >> lo) & ((1 << ln) - 1)
     if d["signed"] and x >> (ln - 1):
         x -= 1 << ln
+    if d.get("ungueltig_ab") is not None and x >= d["ungueltig_ab"]:  # Sonderwert (z. B. kein Objekt) -> hoechster gueltiger Wert
+        x = d["ungueltig_ab"] - 1
     sb = d["schaltbit"]
     return round(x * d["faktor"], 6), ((v >> sb) & 1 if 0 <= sb < n else None)
 
 
 def kal_funktion(k):
-    """Rohwert -> mm aus den Kalibrierpunkten, oder None (weniger als 2 verschiedene Rohwerte)."""
+    """Rohwert -> mm aus den Kalibrierpunkten oder der Herstellerkalibrierung; None (weniger als 2 verschiedene Rohwerte)."""
+    if k.get("modus") == "hersteller":  # feste Gerade mm = steigung * Rohwert + offset (Punkte werden nicht gebraucht)
+        a, b = float(k.get("steigung", HERSTELLER_STEIGUNG)), float(k.get("offset", 0.0))
+        return lambda r: a * r + b
     gruppen = {}
     for p in k.get("punkte", []):
         gruppen.setdefault(p["roh"], []).append(p["mm"])
@@ -561,8 +576,10 @@ def ind_spalten(e):
     if d["schaltbit"] >= 0:
         info += f", Schaltbit {d['schaltbit']}"
     if f:
-        info += (f"; kalibrierung: {'Ausgleichsgerade' if kk['modus'] == 'linear' else 'stückweise linear'}, "
-                 f"{len(kk['punkte'])} Punkte" + (f"; nullpunkt bei {tara:.4f} mm" if kk.get("tara") is not None else ""))
+        art = ("Herstellerkalibrierung nominell, mm = Rohwert x %.6g" % float(kk.get("steigung", HERSTELLER_STEIGUNG))
+               if kk["modus"] == "hersteller" else
+               f"{'Ausgleichsgerade' if kk['modus'] == 'linear' else 'stückweise linear'}, {len(kk['punkte'])} Punkte")
+        info += f"; kalibrierung: {art}" + (f"; nullpunkt bei {tara:.4f} mm" if kk.get("tara") is not None else "")
 
     def zellen(probe):
         if probe is None:
@@ -718,6 +735,15 @@ class Handler(BaseHTTPRequestHandler):
             ind_speichern()
             neu_dekodieren(kid)
             return self.json({"ok": True, "kal_geloescht": wert_geaendert})
+        if was == "hersteller":  # Herstellerwerte: Dekodierung + nominelle Kalibrierung ersetzen die bisherigen Einstellungen
+            hexwert = kanaele[kid].letzter_hex
+            if hexwert:
+                dekodiere_ind(hexwert, HERSTELLER_DEKODER)  # passen die Prozessdaten (32 Bit)?
+            e["dekoder"] = dict(HERSTELLER_DEKODER)
+            kk.update(modus="hersteller", punkte=[], tara=None, steigung=HERSTELLER_STEIGUNG, offset=0.0, geaendert=jetzt_iso())
+            ind_speichern()
+            neu_dekodieren(kid)
+            return self.json({"ok": True})
         if was == "kal/punkt":  # Mittelwert der letzten Sekunden als Rohwert, Abstand vom Nutzer
             mm, sek = float(body["mm"]), float(body.get("mittel_s", 2))
             k = kanaele[kid]
@@ -737,9 +763,12 @@ class Handler(BaseHTTPRequestHandler):
         elif was == "kal/reset":
             kk["punkte"] = []
         elif was == "kal/modus":
-            if body["modus"] not in ("stueckweise", "linear"):
+            if body["modus"] not in ("stueckweise", "linear", "hersteller"):
                 return self.json({"fehler": "unbekannter Modus"}, 400)
             kk["modus"] = body["modus"]
+            if body["modus"] == "hersteller":
+                kk.setdefault("steigung", HERSTELLER_STEIGUNG)
+                kk.setdefault("offset", 0.0)
         elif was == "tara":
             if body.get("setzen"):
                 f = kal_funktion(kk)
@@ -795,7 +824,7 @@ button{cursor:pointer}button.pri{background:var(--acc);border-color:var(--acc);c
 #i_legfarbe{background:var(--acc2)}
 .cols{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px;align-items:start}
 @media (max-width:900px){.cols{grid-template-columns:1fr}}
-.colhint{margin-top:6px;min-height:4.3em}@media (max-width:900px){.colhint{min-height:0}}
+summary{cursor:pointer;font-weight:600;font-size:15px}details[open]>summary{margin-bottom:6px}
 .col{min-width:0}.col .card{margin-top:10px}.col .ikal{grid-template-columns:1fr}
 .coltitle{font-size:17px;margin:0;padding-bottom:2px;border-bottom:3px solid var(--acc2)}
 .col.ref .coltitle{border-color:var(--acc)}.col.ref button.pri{background:var(--acc);border-color:var(--acc)}
@@ -839,7 +868,7 @@ td.l,th.l{text-align:left}
 <div class="st"><span class="dot" id="dot"></span><span id="stxt">verbinde …</span></div>
 <button id="quit" title="Programm beenden (nicht exportierte Messwerte gehen verloren)">Beenden</button></header>
 <div class="sensor" id="sline"></div>
-<div class="banner" id="banner" hidden>Keine Verbindung zum Master <b id="b_ip"></b> – <span id="b_err"></span>. Die Anzeige läuft weiter und verbindet automatisch neu. <a href="#verb">Verbindung prüfen →</a></div>
+<div class="banner" id="banner" hidden>Master <b id="b_ip"></b> nicht erreichbar – <span id="b_err"></span> <a href="#verb">Verbindung prüfen →</a></div>
 
 <!-- ======================= Induktiv: Messsensor und Referenzsensor ======================= -->
 <section id="v_ind">
@@ -864,7 +893,7 @@ td.l,th.l{text-align:left}
   <span class="leg" id="i_legsw"><i style="background:var(--ok);height:6px"></i>Schaltausgang</span>
   <span class="leg" id="i_legref"><i style="background:var(--acc);height:6px"></i>Referenz</span>
   <span class="sp"></span>
-  <button id="i_reset" title="löscht die Messwerte beider induktiven Sensoren">Daten löschen</button>
+  <button id="i_reset" title="löscht die Messwerte beider Sensoren">Daten löschen</button>
   <button class="pri" id="i_csv">CSV exportieren</button>
  </div>
  <canvas id="i_c"></canvas>
@@ -891,7 +920,7 @@ td.l,th.l{text-align:left}
  <div class="card">
   <h2>Master</h2>
   <div class="row"><input id="v_ip" type="text" style="width:170px" placeholder="169.254.33.228" spellcheck="false"><button class="pri" id="v_verbinden">Verbinden</button><button id="v_suchen">Master suchen</button></div>
-  <div class="hint" style="margin-top:6px">Der Monitor verbindet bei Abbruch automatisch neu – nach dem Einstecken einfach warten. Eine andere IP hier eintragen und <i>Verbinden</i>. <i>Master suchen</i> prüft alle 169.254.x.x-Geräte, mit denen der PC schon Kontakt hatte.</div>
+  <div class="hint" style="margin-top:6px">Verbindet bei Abbruch automatisch neu. <i>Master suchen</i> prüft bekannte 169.254.x.x-Geräte.</div>
   <div class="msg" id="v_msg"></div>
   <div id="v_such"></div>
   <table style="margin-top:6px"><tbody id="v_info"></tbody></table>
@@ -899,14 +928,12 @@ td.l,th.l{text-align:left}
  <div class="card">
   <h2>Ports</h2>
   <table><thead><tr><th>Port</th><th class="l">Modus</th><th class="l">Status</th><th class="l">Gerät</th><th class="l">Ansicht</th></tr></thead><tbody id="v_ports"></tbody></table>
-  <div class="hint" style="margin-top:6px">Wird alle 5 s aktualisiert, solange der Master verbunden ist.</div>
  </div>
  <div class="card">
   <h2>PC-Netzwerk</h2>
   <div id="v_pc"></div>
   <div id="v_pclinux" hidden>
-   <div class="row"><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="v_auto"> PC-IP automatisch setzen, wenn der Master nicht erreichbar ist</label></div>
-   <div class="hint">Nur an einem Ethernet-Anschluss mit Kabel, der <b>gar keine</b> IP hat (Master direkt am PC). Anschlüsse mit Netzwerk-Adresse (z. B. Firmen-LAN) werden nie verändert.</div>
+   <div class="row"><label style="display:flex;gap:6px;align-items:center" title="Nur an einem Ethernet-Anschluss mit Kabel, der gar keine IP hat; Anschlüsse mit Adresse werden nie verändert"><input type="checkbox" id="v_auto"> PC-IP automatisch setzen, wenn der Master fehlt</label></div>
    <div class="row"><button id="v_pcip">PC-IP jetzt setzen</button></div>
   </div>
   <div class="hint" id="v_pchint" style="margin-top:6px"></div>
@@ -924,9 +951,9 @@ const $=id=>document.getElementById(id);
 const S={ind:{data:[],seit:0,gen:null}};
 let ansicht="ind",pause=false,intervall=1,ivlInit=false,timer=null,beendet=false,pollId=0,master="";
 // Einstellungen der beiden induktiven Sensoren: ind = Messsensor (Praefix i_), ref = Referenzsensor (Praefix r_)
-const standardDek=sb=>({bitoffset:0,bitlaenge:16,signed:false,faktor:1,einheit:"digits",schaltbit:sb});
+const standardDek=sb=>({bitoffset:0,bitlaenge:16,signed:false,faktor:1,einheit:"digits",schaltbit:sb,ungueltig_ab:null});
 const Z={ind:{kid:"ind",p:"i",dek:standardDek(-1),kal:{modus:"stueckweise",punkte:[],tara:null},F:null,hex:""},
-         ref:{kid:"ref",p:"r",dek:standardDek(0),kal:{modus:"stueckweise",punkte:[],tara:null},F:null,hex:""}};
+         ref:{kid:"ref",p:"r",dek:standardDek(-1),kal:{modus:"stueckweise",punkte:[],tara:null},F:null,hex:""}};
 const dz=(v,d)=>{if(v==null||!isFinite(v))return "–";const s=v.toFixed(d).replace(".",",");return /^-0(,0*)?$/.test(s)?s.slice(1):s};
 const post=async(u,b)=>{const r=await fetch(u,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b||{})});return [r.ok,await r.json()]};
 function meld(id,txt,err){$(id).textContent=txt;$(id).style.color=err?"var(--err)":"var(--ok)"}
@@ -961,7 +988,7 @@ bestaetigen($("quit"),"Wirklich beenden?",async()=>{
   try{await post("/api/beenden")}catch(e){}
   beendet=true;clearTimeout(timer);
   document.querySelector("main").innerHTML='<div class="card" style="margin-top:40px;text-align:center"><h2>Monitor beendet</h2>'+
-    '<div class="hint">Das Programm wurde geschlossen. Dieses Fenster kann zu. Neu starten mit dem Starter (<b>Start_Linux.sh</b>, <b>Start_Windows.bat</b>, <b>IO-Link-Monitor.exe</b> oder <b>Start_macOS.command</b>).</div></div>';
+    '<div class="hint">Dieses Fenster kann zu. Neu starten mit dem Starter.</div></div>';
 });
 function zeige(){
   ansicht=location.hash==="#verb"?"verb":"ind";
@@ -973,6 +1000,7 @@ addEventListener("hashchange",zeige);
 
 // ---------- Induktiv: Kalibrierfunktion (gleich wie kal_funktion() in Python)
 function kalFunktion(k){
+  if(k.modus==="hersteller"){const a=k.steigung,b=k.offset||0;const f=r=>a*r+b;f.lo=0;f.hi=32759;return f} // feste Gerade, Rohwert-Bereich 0...32759
   const g=new Map();for(const p of k.punkte||[]){if(!g.has(p.roh))g.set(p.roh,[]);g.get(p.roh).push(p.mm)}
   const pts=[...g].map(([r,m])=>[r,m.reduce((a,b)=>a+b,0)/m.length]).sort((a,b)=>a[0]-b[0]);
   if(pts.length<2)return null;
@@ -993,61 +1021,47 @@ const zRoh=z=>rohDezF(z.dek.faktor);
 const zFmt=(z,v,diff)=>v==null||!isFinite(v)?"–":dz(v,z.F?(diff?4:3):zRoh(z))+" "+(z.F?"mm":(z.dek.einheit||""));
 
 // Spalte mit Kalibrierung und Dekodierung eines Sensors; alle Element-IDs beginnen mit dem Praefix des Sensors (i_ bzw. r_)
-function spaltenHtml(z,titel,hinweis){const p=z.p;return `
+function spaltenHtml(z,titel){const p=z.p;return `
 <div class="col ${z.kid}">
  <h2 class="coltitle">${titel}</h2>
- <div class="hint colhint">${hinweis}</div>
  <div class="card">
-  <h2>Abstandskalibrierung</h2>
   <div class="hint" id="${p}_kalakt"></div>
-  <div class="ikal">
-   <div>
-    <div class="lab">Punkt aufnehmen</div>
-    <div class="hint">Messobjekt auf bekannten Abstand bringen (Fühlerlehre, Endmaß, Mikrometertisch), warten bis der Wert ruhig ist, Abstand eintragen. Gespeichert wird der Mittelwert des Rohwerts.</div>
-    <div class="row"><input id="${p}_mm" type="number" step="0.001" placeholder="mm"> mm
-     <select id="${p}_mit" title="Mittelungsdauer"><option value="1">Ø 1 s</option><option value="2" selected>Ø 2 s</option><option value="5">Ø 5 s</option></select></div>
-    <div class="row"><button class="pri" id="${p}_pauf">Punkt aufnehmen</button></div>
-    <div class="lab" style="margin-top:14px">Punkt von Hand</div>
-    <div class="row"><input id="${p}_mroh" type="number" step="any" placeholder="Rohwert"> → <input id="${p}_mmm" type="number" step="0.001" placeholder="mm"><button id="${p}_pman">Hinzufügen</button></div>
-    <div class="lab" style="margin-top:14px">Kennlinie</div>
-    <div class="row"><select id="${p}_modus" style="width:100%"><option value="stueckweise">Stückweise linear (durch alle Punkte)</option><option value="linear">Ausgleichsgerade (lineare Regression)</option></select></div>
-    <div class="lab" style="margin-top:14px">Nullpunkt</div>
-    <div class="hint">Aktuellen Abstand als 0 setzen, um Wege relativ dazu zu messen.</div>
-    <div class="row"><button id="${p}_tara">Auf 0 setzen</button><button id="${p}_taraweg">Aufheben</button></div>
-   </div>
-   <div>
-    <div class="lab">Kalibrierpunkte</div>
-    <table><thead><tr><th>#</th><th>Abstand mm</th><th id="${p}_throh">Rohwert</th><th title="Streuung des Rohwerts während der Aufnahme">σ</th><th title="Abweichung von der Ausgleichsgeraden">Abw. Gerade</th><th></th></tr></thead><tbody id="${p}_tab"></tbody></table>
-    <div class="row"><span class="sp"></span><button id="${p}_kreset">Alle Punkte löschen</button></div>
-   </div>
-   <div>
-    <div class="lab">Kennlinie Rohwert → Abstand</div>
-    <canvas id="${p}_kc"></canvas>
+  <div class="row"><span class="lab">Kennlinie</span>
+   <select id="${p}_modus"><option value="hersteller">Hersteller (nominell)</option><option value="stueckweise">Stückweise linear (Punkte)</option><option value="linear">Ausgleichsgerade (Punkte)</option></select>
+   <span class="lab">Nullpunkt</span><button id="${p}_tara">Auf 0 setzen</button><button id="${p}_taraweg">Aufheben</button></div>
+  <div id="${p}_punkte">
+   <div class="row"><input id="${p}_mm" type="number" step="0.001" placeholder="Abstand mm">
+    <select id="${p}_mit" title="Mittelungsdauer"><option value="1">Ø 1 s</option><option value="2" selected>Ø 2 s</option><option value="5">Ø 5 s</option></select>
+    <button class="pri" id="${p}_pauf">Punkt aufnehmen</button></div>
+   <div class="row"><input id="${p}_mroh" type="number" step="any" placeholder="Rohwert"> → <input id="${p}_mmm" type="number" step="0.001" placeholder="mm"><button id="${p}_pman">Von Hand</button></div>
+   <div class="ikal">
+    <div><table><thead><tr><th>#</th><th>Abstand mm</th><th id="${p}_throh">Rohwert</th><th title="Streuung des Rohwerts bei der Aufnahme">σ</th><th title="Abweichung von der Ausgleichsgeraden">Abw.</th><th></th></tr></thead><tbody id="${p}_tab"></tbody></table>
+     <div class="row"><span class="sp"></span><button id="${p}_kreset">Alle Punkte löschen</button></div></div>
+    <div><canvas id="${p}_kc"></canvas></div>
    </div>
   </div>
   <div class="msg" id="${p}_kmsg"></div>
  </div>
- <div class="card">
-  <h2>Prozessdaten dekodieren</h2>
-  <div class="hint">Wie der Rohwert aus den Prozessdaten des Sensors gelesen wird. Die Werte stehen im Datenblatt bzw. in der IODD unter „ProcessDataIn“ (Bit-Offset gezählt ab dem niederwertigsten Bit, rechts). Blau = Wert, orange = Schaltbit.</div>
+ <details class="card">
+  <summary>Prozessdaten dekodieren</summary>
   <div class="row"><span class="lab">Prozessdaten</span> <code id="${p}_hex">–</code> <small id="${p}_hexinfo"></small></div>
   <div class="bits" id="${p}_bits"></div>
   <div class="dek">
-   <label><span class="lab">Startbit (Offset)</span><input id="${p}_bo" type="number" min="0" max="255" step="1"></label>
+   <label><span class="lab">Startbit</span><input id="${p}_bo" type="number" min="0" max="255" step="1"></label>
    <label><span class="lab">Bitlänge</span><input id="${p}_bl" type="number" min="1" max="64" step="1"></label>
-   <label><span class="lab">Vorzeichen</span><select id="${p}_sg"><option value="0">ohne (unsigned)</option><option value="1">mit (signed)</option></select></label>
+   <label><span class="lab">Vorzeichen</span><select id="${p}_sg"><option value="0">ohne</option><option value="1">mit</option></select></label>
    <label><span class="lab">Faktor</span><input id="${p}_fa" type="number" step="any"></label>
-   <label><span class="lab">Einheit Rohwert</span><input id="${p}_eh" type="text" maxlength="20" placeholder="digits"></label>
-   <label><span class="lab">Schaltbit</span><input id="${p}_sb" type="number" min="-1" max="255" step="1" title="-1 = kein Schaltbit"></label>
+   <label><span class="lab">Einheit</span><input id="${p}_eh" type="text" maxlength="20" placeholder="digits"></label>
+   <label><span class="lab">Schaltbit</span><input id="${p}_sb" type="number" min="-1" max="255" step="1" title="-1 = keins"></label>
+   <label><span class="lab">Kein Objekt ab</span><input id="${p}_ub" type="number" step="1" placeholder="aus" title="Rohwerte ab hier werden als Maximalwert (Wert − 1) angezeigt"></label>
   </div>
-  <div class="row"><button id="${p}_dsave">Übernehmen</button><small>Ändern von Startbit, Länge, Vorzeichen oder Faktor löscht die Kalibrierpunkte; gespeicherte Messwerte werden neu ausgewertet.</small></div>
+  <div class="row"><button id="${p}_dsave">Übernehmen</button><button id="${p}_herst" title="Dekodierung und Kalibrierung auf die Herstellerwerte des Baumer IR12 setzen">Herstellerwerte (Baumer IR12)</button></div>
   <div class="msg" id="${p}_dmsg"></div>
- </div>
+ </details>
 </div>`}
-$("i_cols").innerHTML=spaltenHtml(Z.ind,"Messsensor","Sensor am Messobjekt (z. B. Zahnrad): sein Abstand wird gemessen und ausgewertet.")+
-  spaltenHtml(Z.ref,"Referenzsensor (Index)","Optionaler zweiter Sensor, der eine Marke sieht (z. B. einmal pro Umdrehung an der Maschinenachse). Eigene Dekodierung und Kalibrierung. Beide Sensoren werden in derselben Anfrage gelesen und stehen mit gleichem Zeitstempel in einer CSV (Referenz-Spalten mit <code>ref_</code>).");
+$("i_cols").innerHTML=spaltenHtml(Z.ind,"Messsensor")+spaltenHtml(Z.ref,"Referenzsensor");
 
-function zeigeDekoder(z,d){const p=z.p;$(p+"_bo").value=d.bitoffset;$(p+"_bl").value=d.bitlaenge;$(p+"_sg").value=d.signed?"1":"0";$(p+"_fa").value=d.faktor;$(p+"_eh").value=d.einheit;$(p+"_sb").value=d.schaltbit}
+function zeigeDekoder(z,d){const p=z.p;$(p+"_bo").value=d.bitoffset;$(p+"_bl").value=d.bitlaenge;$(p+"_sg").value=d.signed?"1":"0";$(p+"_fa").value=d.faktor;$(p+"_eh").value=d.einheit;$(p+"_sb").value=d.schaltbit;$(p+"_ub").value=d.ungueltig_ab==null?"":d.ungueltig_ab}
 function zeigeBits(z){
   const p=z.p;$(p+"_hex").textContent=z.hex||"–";
   if(!z.hex){$(p+"_bits").innerHTML="";$(p+"_hexinfo").textContent="";return}
@@ -1067,9 +1081,11 @@ function zeigeKal(z){
     bestaetigen(tr.querySelector("button"),"löschen?",()=>z.aktion("/api/ind/kal/loeschen",{index:i},`Punkt ${i+1} gelöscht.`));tb.appendChild(tr)});
   if(!kal.punkte.length)tb.innerHTML='<tr><td colspan="6" style="text-align:center;color:var(--mut)">noch keine Punkte</td></tr>';
   const n=kal.punkte.length;
-  $(p+"_kalakt").textContent=z.F?`Aktiv: ${kal.modus==="linear"?"Ausgleichsgerade":"stückweise linear"} aus ${n} Punkten`+
-    (kal.tara!=null?` · Nullpunkt bei ${dz(kal.tara,4)} mm (Anzeige relativ)`:"")+(kal.geaendert?" – gespeichert "+kal.geaendert.replace("T"," "):"")
-    :n?"Noch nicht aktiv – mindestens 2 Punkte mit verschiedenem Rohwert nötig.":"Keine Kalibrierung – angezeigt wird der Rohwert. Mindestens 2 Punkte aufnehmen, besser 5–10 über den Messbereich.";
+  const nullp=kal.tara!=null?` · Nullpunkt bei ${dz(kal.tara,4)} mm`:"";
+  $(p+"_punkte").hidden=kal.modus==="hersteller";
+  $(p+"_kalakt").textContent=kal.modus==="hersteller"?`Herstellerkalibrierung (nominell): mm = Rohwert × ${(+kal.steigung).toPrecision(4)}, 0…32759 = 0…6 mm`+nullp
+    :z.F?`${kal.modus==="linear"?"Ausgleichsgerade":"Stückweise linear"} aus ${n} Punkten`+nullp
+    :n?"Noch nicht aktiv – mindestens 2 Punkte nötig.":"Keine Kalibrierung – Rohwert wird angezeigt.";
   if(z.kid==="ind"){
     $("i_kalflag").textContent=z.F?(kal.tara!=null?"· relativ":"· kalibriert"):"";
     $("i_curlab").textContent=z.F?"Abstand":"Rohwert";$("i_legval").textContent=z.F?"Abstand":"Rohwert";
@@ -1081,14 +1097,14 @@ function binde(z){
   for(const id of["bo","bl","sb"])e(id).oninput=()=>zeigeBits(z);
   const dsaveZurueck=()=>{const b=e("dsave");clearTimeout(b._t);delete b.dataset.armed;b.textContent="Übernehmen";b.style.color=""};
   async function dekSpeichern(){
-    const d={k:z.kid,bitoffset:+e("bo").value,bitlaenge:+e("bl").value,signed:e("sg").value==="1",faktor:+e("fa").value,einheit:e("eh").value,schaltbit:e("sb").value===""?-1:+e("sb").value};
+    const d={k:z.kid,bitoffset:+e("bo").value,bitlaenge:+e("bl").value,signed:e("sg").value==="1",faktor:+e("fa").value,einheit:e("eh").value,schaltbit:e("sb").value===""?-1:+e("sb").value,ungueltig_ab:e("ub").value===""?null:+e("ub").value};
     const [ok,r]=await post("/api/ind/dekoder",d);
-    ok?meld(p+"_dmsg",r.kal_geloescht?"Übernommen. Kalibrierpunkte wurden gelöscht (Rohwert hat sich geändert).":"Übernommen."):meld(p+"_dmsg",r.fehler,true);poll();
+    ok?meld(p+"_dmsg",r.kal_geloescht?"Übernommen. Kalibrierpunkte gelöscht.":"Übernommen."):meld(p+"_dmsg",r.fehler,true);poll();
   }
   e("dsave").onclick=()=>{
     const d=z.dek,andersWert=+e("bo").value!==d.bitoffset||+e("bl").value!==d.bitlaenge||(e("sg").value==="1")!==d.signed||+e("fa").value!==d.faktor;
     if(andersWert&&z.kal.punkte.length){ // Kalibrierung ginge verloren -> zweiter Klick noetig
-      const b=e("dsave");if(!b.dataset.armed){b.dataset.armed=1;b.textContent="Kalibrierung geht verloren – nochmal klicken";b.style.color="var(--err)";
+      const b=e("dsave");if(!b.dataset.armed){b.dataset.armed=1;b.textContent="Punkte gehen verloren – nochmal";b.style.color="var(--err)";
         b._t=setTimeout(dsaveZurueck,5000);return}
     }
     dsaveZurueck();dekSpeichern();
@@ -1102,6 +1118,8 @@ function binde(z){
   e("tara").onclick=()=>z.aktion("/api/ind/tara",{setzen:true},"Nullpunkt gesetzt – Anzeige ist jetzt relativ.");
   e("taraweg").onclick=()=>z.aktion("/api/ind/tara",{setzen:false},"Nullpunkt aufgehoben – Anzeige wieder absolut.");
   bestaetigen(e("kreset"),"Wirklich alle löschen?",()=>z.aktion("/api/ind/kal/reset",{},"Alle Kalibrierpunkte gelöscht."));
+  bestaetigen(e("herst"),"Einstellungen ersetzen?",async()=>{
+    const [ok,r]=await post("/api/ind/hersteller",{k:z.kid});ok?meld(p+"_dmsg","Herstellerwerte geladen."):meld(p+"_dmsg",r.fehler,true);poll()});
   zeigeDekoder(z,z.dek);zeigeBits(z);zeigeKal(z);
 }
 binde(Z.ind);binde(Z.ref);
@@ -1120,7 +1138,7 @@ function impulse(pts,sp){
 function zeigeImpulse(pts){ // Impulse des Referenz-Schaltbits (Spalte 3 der Zeilen) im Zeitfenster
   const r=S.ind.ref;let text="",warn=false;
   if(r&&r.port&&!r.ok)text="";                                      // Fehler steht schon in r_hint
-  else if(Z.ref.dek.schaltbit<0)text="Kein Schaltbit eingestellt – ohne Schaltbit keine Impulsauswertung.";
+  else if(Z.ref.dek.schaltbit<0)text="";                              // kein Schaltbit eingestellt: keine Impulsauswertung
   else if(pts.some(p=>p[3]!=null)){const i=impulse(pts,3);warn=i.kurz===1;
     text=`Im Zeitfenster: ${i.anzahl} Impulse`+(i.periode?` · Periode (Median) ${dz(i.periode,2)} s = ${dz(60/i.periode,1)} U/min bei einer Marke`:"")+
       (i.kurz?` · kürzeste Marke ${i.kurz} Messwert${i.kurz>1?"e":""}`:"")+(warn?" – zu kurz sichtbar, Impulse können fehlen (Marke breiter oder Drehzahl kleiner)":"")}
@@ -1252,7 +1270,9 @@ function zeichneRef(data,pts){
   zeigeImpulse(pts);
 }
 function zeichneKennlinie(z,aktuell){
+  $(z.p+"_kc").style.display=(z.kal.punkte||[]).length?"":"none";   // ohne Punkte keine leere Zeichenflaeche
   const [g,W,H]=leinwand($(z.p+"_kc")),L=58,R=10,T=10,B=34,pw=W-L-R,ph=H-T-B,pk=z.kal.punkte||[],iF=z.F;
+  if(z.kal.modus==="hersteller")return;                          // Bereich ist ausgeblendet
   if(!pk.length){g.fillText("Noch keine Kalibrierpunkte.",L,T+20);return}
   const f1=farbe(z.kid==="ref"?"--acc":"--acc2"),f2=farbe(z.kid==="ref"?"--acc2":"--acc"); // Kurve, aktueller Wert
   let x0=Math.min(...pk.map(p=>p.roh)),x1=Math.max(...pk.map(p=>p.roh));if(aktuell!=null){x0=Math.min(x0,aktuell);x1=Math.max(x1,aktuell)}
@@ -1288,7 +1308,7 @@ $("v_ip").onkeydown=e=>{if(e.key==="Enter")verbinden($("v_ip").value)};
 $("v_suchen").onclick=async()=>{
   const b=$("v_suchen");b.disabled=true;b.textContent="suche …";$("v_such").innerHTML="";
   try{const [,r]=await post("/api/verbindung/suchen");
-    if(!r.gefunden.length){$("v_such").innerHTML=`<div class="hint warn">Kein Master gefunden (geprüft: ${r.geprueft.map(esc).join(", ")||"–"}). Kabel/Strom prüfen; bei unbekannter IP siehe README (LLDP).</div>`}
+    if(!r.gefunden.length){$("v_such").innerHTML=`<div class="hint warn">Kein Master gefunden (geprüft: ${r.geprueft.map(esc).join(", ")||"–"}). Kabel/Strom prüfen.</div>`}
     else{$("v_such").innerHTML='<table><thead><tr><th class="l">IP</th><th class="l">Gerät</th><th class="l">Seriennr.</th><th></th></tr></thead><tbody>'+
       r.gefunden.map(g=>`<tr><td class="l">${esc(g.ip)}</td><td class="l">${esc([g.vendor,g.productcode].filter(Boolean).join(" "))}</td><td class="l">${esc(g.serialnumber)}</td><td>${g.aktiv?"verbunden":`<button data-ip="${esc(g.ip)}">Verwenden</button>`}</td></tr>`).join("")+"</tbody></table>";
       for(const x of $("v_such").querySelectorAll("button[data-ip]"))x.onclick=()=>verbinden(x.dataset.ip)}
@@ -1320,8 +1340,8 @@ async function pollVerb(id){
     const linux=r.os.startsWith("linux");$("v_pclinux").hidden=!linux;
     if(document.activeElement!==$("v_auto"))$("v_auto").checked=r.auto_ip;
     $("v_pchint").innerHTML=linux?"":r.os==="win32"?
-      'Windows vergibt ohne DHCP nach ca. 1 Minute selbst eine 169.254.x.x-Adresse. Sonst: Einstellungen → Netzwerk → Ethernet → IP-Zuweisung → Manuell (z. B. 169.254.33.10, Maske 255.255.0.0).'
-      :'macOS vergibt meist selbst eine 169.254.x.x-Adresse. Sonst: Systemeinstellungen → Netzwerk → Ethernet-Adapter → Details → TCP/IP → Manuell (z. B. 169.254.33.10, Maske 255.255.0.0).';
+      'Windows vergibt sie nach ca. 1 min selbst, sonst manuell setzen (z. B. 169.254.33.10, Maske 255.255.0.0).'
+      :'macOS vergibt sie meist selbst, sonst manuell setzen (z. B. 169.254.33.10, Maske 255.255.0.0).';
     $("v_log").innerHTML=r.log.length?r.log.map(([t,a,x])=>`<div><span class="t">${uhr(t)}</span><span class="${a}">${esc(x)}</span></div>`).join(""):'<div class="hint">noch keine Ereignisse</div>';
     $("sline").textContent="Master "+r.master+(inf.productcode&&v.verbunden?" · "+[inf.vendor,inf.productcode].filter(Boolean).join(" "):"");
     $("banner").hidden=true;

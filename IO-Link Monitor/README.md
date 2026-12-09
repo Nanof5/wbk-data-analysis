@@ -20,7 +20,7 @@ Nur Python-Standardbibliothek, läuft auf Linux, macOS und Windows.
 |---|---|
 | Master | ifm **AL1102** (PROFINET), SN 000214715827, FW `AL1x0x_cn_pn_v2.3.23`, MAC 00:02:01:67:1F:67/68 |
 | Master-IP | `169.254.33.228` / 255.255.0.0 (Link-Local, kein DHCP) |
-| Sensoren | zwei induktive Sensoren (Messsensor und Referenzsensor) an frei wählbaren Ports |
+| Sensoren | zwei induktive Abstandssensoren **Baumer IR12.D06L-F50.GP1I.7BF** (Messsensor und Referenzsensor, Referenz ist als gleicher Typ angenommen) an frei wählbaren Ports; Messsensor zuletzt an Port 1 |
 | PC (Linux) | Zorin OS, Ethernet `enp14s0` direkt am Master |
 
 Der PC braucht eine Adresse im selben Netz, z. B. `169.254.33.10/16`:
@@ -73,7 +73,7 @@ IP des Masters unbekannt? Er sendet sie per LLDP: `sudo tcpdump -i <iface> -nn -
 
 ### Induktiv
 Die Ansicht hat oben die Kacheln und den Graphen des **Messsensors**, direkt darunter den **Referenzsensor**. Unter den Graphen stehen
-**zwei Spalten**: links der Messsensor, rechts der Referenzsensor, jeweils mit eigener Abstandskalibrierung und Dekodierung
+**zwei Spalten**: links der Messsensor, rechts der Referenzsensor, jeweils mit eigener Kalibrierung (Kennlinie, Nullpunkt, bei Punktkalibrierung die Punkte) und der eingeklappten Dekodierung
 (gleiche Funktionen, eigene Einstellungen). Die folgende Anleitung gilt für jede der beiden Spalten.
 
 1. Sensor anstecken, oben bei **Port Messung** bzw. **Port Referenz** den Port wählen.
@@ -87,6 +87,7 @@ Die Ansicht hat oben die Kacheln und den Graphen des **Messsensors**, direkt dar
    - Spalte *Abw. Gerade* zeigt die Linearität; daneben die Kennlinie mit dem aktuellen Wert.
    - Außerhalb der kalibrierten Punkte wird extrapoliert und gewarnt.
 4. **Nullpunkt:** *Auf 0 setzen* zeigt Wege relativ zur aktuellen Position.
+5. **Herstellerwerte (Baumer IR12):** Knopf *Herstellerwerte laden* in der Dekodierung setzt beide Dinge auf einmal: 16 Bit ab Bit 16 (vorzeichenbehaftet), Faktor 1, kein Schaltbit, Rohwerte ab 32760 („kein Objekt“, `0x7FF8`) werden als Maximalwert 32759 = 6 mm angezeigt (Feld *Kein Objekt ab*), und die Kennlinie *Herstellerkalibrierung*: feste Gerade mm = Rohwert × 6/32759. Die Kalibrierpunkte werden dann nicht benutzt (und beim Laden gelöscht), der Punkt-Bereich ist ausgeblendet. Der Hersteller nennt keine mm-Formel (siehe Technik); die Gerade ist **nominell** und taugt für konstante, vergleichbare Werte, nicht für absolute mm.
 
 Kacheln: Abstand, Min, Max, Spanne, Rauschen σ; der Schaltausgang erscheint als grünes Band unten im Graph.
 Unter dem Graph steht der **Messwert des Referenzsensors** (aktueller Wert, Schaltausgang und eigener Zeitverlauf mit demselben Zeitfenster), sobald oben bei *Port Referenz* ein Port gewählt ist.
@@ -98,7 +99,7 @@ Zweiter induktiver Sensor, der eine Marke an der Achse erfasst. Er liefert den g
 aufgenommene Messungen zu vergleichen.
 
 1. Rechte Spalte unter den Graphen: dieselben Funktionen wie links (Dekodierung, Abstandskalibrierung, Nullpunkt),
-   aber eigene Einstellungen. Schaltbit ist standardmäßig 0 (niederwertigstes Bit), -1 = keines.
+   aber eigene Einstellungen. Das Schaltbit ist standardmäßig aus (-1); die Referenz zeigt zunächst nur den Abstand.
 2. **Abtastung auf 60 ms** stellen (Standard ist 1 s) und nicht benötigte Ports abschalten.
 3. Sein Messwert erscheint unter dem Graph des Messsensors (Wert, Schaltausgang, Zeitverlauf), sein Schaltsignal zusätzlich als orangefarbenes Band oben im Messgraph.
    Unter dem Referenz-Graph: Anzahl der Impulse, Periode (Median), Drehzahl bei einer Marke und kürzeste Marke in Messwerten
@@ -138,6 +139,13 @@ Voraussetzungen für die Phasenauswertung:
   (16 = Hersteller, 18 = Produkt, 20 = Text, 21 = Seriennr.)
 - Baum: `adr:"/gettree"`
 
+### Sensor Baumer IR12.D06L-F50.GP1I.7BF (IODD `Baumer-IRxxDxxL_ID2001-20190628-IODD1.1`, IODD-Finder, Vendor 350, Device 2001)
+- Datenblatt: linearisiert (End-of-Line-Kalibrierung), Messbereich 0 … 6 mm, Auflösung < 0,003 mm, Wiederholgenauigkeit 0,01 mm, Linearitätsfehler ±25 µm (0 … 4 mm) bzw. ±60 µm (0 … 6 mm), Temperaturdrift ±2 % (0 … 4 mm) bzw. ±3 % (0 … 6 mm) vom Messbereichsende.
+- ProcessDataIn, 32 Bit: Bits 16–31 Messwert (Int16), Bits 8–15 Skalierung (Int8, im Betrieb 0), Bit 0 SSC1 (Abstand), Bit 1 SSC2, Bit 3 Alarm, Bit 4 SSC3 (Frequenz), Bit 5 SSC4 (Zähler).
+- **Einheit des Messwerts: keine** (Messwert-Descriptor ISDU 16512, Einheiten-Code 1997 = „None“). Die Eingangsskala (ISDU 200, im Sensor per Teach einstellbar) hat Werte 0 … 32759, Standard Ein-/Ausgang gleich (0 → 0, 32759 → 32759). Werte ab 32760 sind Sonderwerte (`0x7FF8` = 32760 sobald kein Objekt im Messbereich ist).
+- Eine mm-Formel steht weder in der IODD noch im Datenblatt. Die nominelle Zuordnung 0 … 32759 Digits = 0 … 6 mm ist eine **Annahme** (nicht belegt) und im Monitor als *Herstellerkalibrierung* hinterlegt. Echte mm gibt nur eine Kalibrierung mit bekannten Abständen.
+- Weitere ISDU: 88 Messwerte (Abstand, Frequenz, Amplitude), 208 Gerätetemperatur, 1000 Baumer-Kommando.
+
 ### Gemessene Grenzen
 - IO-Link-Zyklus Port 1: **3,9 ms** (COM2).
 - IoT-Core-API: **max. ~16,7 Hz** (fest ~60 ms pro Anfrage mit Keep-Alive). `getdatamulti` mit 2 Ports: 64 ms.
@@ -170,6 +178,7 @@ Voraussetzungen für die Phasenauswertung:
 
 ## Status
 - Auf Linux getestet (bis 2026-11): Ansichten, CSV, Starter `Start_Linux.sh`, Doppelstart. Die Temperatur-Ansicht (autosen AT001, Kalibrierung, coF) wurde am 2026-12-09 entfernt.
+- 2026-12-09: Herstellerkalibrierung (Knopf, Kennlinie, Sonderwert ab 32760 als 6 mm anzeigen, aufgeräumte Spalten) nur mit simuliertem Master (Prozessdaten wie der Baumer-Sensor, mit „kein Objekt“-Phasen) geprüft; die Einstellungen für beide Sensoren stehen in `kalibrierung_induktiv.json`, die alte Kalibrierung (32 Bit, zwei Punkte, 6-mm-Punkt = Sonderwert) wurde dabei ersetzt (steht in der Git-Historie).
 - 2026-12-09: Entfernen der Temperatur, Referenz-Messwert unter dem Induktiv-Graph, zwei Spalten für Messsensor und Referenz (Reiter *Referenz* entfällt) nur mit simuliertem Master (lokaler Testserver) im Browser geprüft (Induktiv, Referenz, Verbindung, CSV), **nicht mit dem echten AL1102**.
 - Verbindung (2026-11-15): Start ohne Master, Anzeige/Protokoll, IP wechseln, Suche, *PC-IP jetzt setzen* (ohne Änderung) mit dem echten PC getestet;
   Abziehen/Wiedereinstecken nur mit simuliertem Master (lokaler Testserver), **nicht mit dem echten AL1102**. Auto-IP hat bisher nie etwas gesetzt.
