@@ -26,7 +26,7 @@ Generator        ──►  CSV (synthetic)         ──┘
 | `csv_analysing.ipynb` | Analysis (Jupyter notebook, runs in VS Code) |
 | `Input_csv/inductive_1.csv` | Real measurement (about 2,190 rows, 60 ms grid) |
 | `Input_csv/referenz.csv` | **Reference** for the phase comparison (currently synthetic, start phase 0°; replace it with a real measurement) |
-| `Analysis/test_phase_10.csv`, `test_phase_20.csv` | Synthetic test files: no ramp-up, same frequency, start phase 10° / 20° |
+| `Analysis/test_phase_10.csv`, `test_phase_20.csv` | Synthetic test files: no ramp-up, same frequency, lag the reference by 10° / 20° (start phase 350° / 340°) |
 
 ## The shared CSV format
 
@@ -82,12 +82,12 @@ The cells run **in order** and build on each other.
 | 2 | **Step 1, initial state:** both data frames and the raw curves | – |
 | 3 | **Step 2, start and end point:** cut to the measuring range, place start (knee) and end point automatically, plot | see cell 1 |
 | 4 | **Step 3, fit:** sine + overtones between start and end point, max/min with phase in degrees, plot with extrema, periods overlaid | see cell 1 |
-| 5 | **Step 4, phase shift:** shift of max and min of the measurement relative to the reference, in degrees (negative = earlier) | – |
+| 5 | **Step 4, phase shift:** shift of max and min of the measurement relative to the reference, in degrees (positive = later, i.e. lagging; negative = earlier) | – |
 
 Cells 2-4 treat reference and measurement identically, one subplot each. Everything is set in cell 1; the cells only call the functions from cell 0.
 
 - **Reference:** `Input_csv/referenz.csv` (currently synthetic, start phase 0°).
-- **Measurement:** `measurement_file` in cell 1. Test files: `Analysis/test_phase_10.csv` (expected −10°) and `Analysis/test_phase_20.csv` (expected −20°); measured within about 2° on synthetic data, and the notebook currently shows `test_phase_20`.
+- **Measurement:** `measurement_file` in cell 1. Test files: `Analysis/test_phase_10.csv` (expected +10°, lags the reference) and `Analysis/test_phase_20.csv` (expected +20°); measured within about 2° on synthetic data, and the notebook currently shows `test_phase_20`.
 - **Cut (cell 3):** from the first row below `below_mm`, then the manual limits `manual_offset` (left) and `manual_offset_end` (right, `None` = until the end), in ms since measurement start.
 - **Start point (cell 3):** A sliding time window is used to find the first moment at which the change exceeds `step_mm`. From there the search goes back to the **knee** between the flat part and the oscillation: the start point is the last point that deviates at most `noise_mm` from the flat base level. The end point is the first sample `measure_window_ms` after the start point. The window `search_window_ms` must include the flat part before the knee.
 - **Fit (cell 4):** Only the section between start and end point is fitted. Because the frequency is known, the fit is linear (least squares on a constant plus cos/sin per harmonic), without guessing and without convergence problems. Max and min come from the **fitted curve** over one period, not from individual samples. Keep `n_harmonics` small (e.g. 3), otherwise noise gets fitted. With `frequency_hz = None` the frequency is roughly estimated from the data; better enter it yourself.
