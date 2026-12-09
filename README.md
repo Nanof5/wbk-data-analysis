@@ -23,7 +23,6 @@ Generator        ──►  CSV (synthetic)         ──┘
 | `Analysis/synthetic_data.py` | Generator |
 | `Analysis/synthetic_settings.json` | **Input** of the generator (change values here) |
 | `Analysis/synthetic.csv` | **Output** of the generator, rewritten on every run |
-| `Analysis/synthetic_truth.json` | **Output** of the generator: the true values for cross-checking |
 | `csv_analysing.ipynb` | Analysis (Jupyter notebook, runs in VS Code) |
 | `Input_csv/inductive_1.csv` | Real measurement (about 2,190 rows, 60 ms grid) |
 | `Input_csv/referenz.csv` | **Reference** for the phase comparison (currently synthetic, start phase 0°; replace it with a real measurement) |
@@ -69,7 +68,7 @@ python3 Analysis/synthetic_data.py --phase-deg 90   # option overrides for this 
 - **Settings** are in `synthetic_settings.json` (if missing, it is created with default values). Currently: 1/60 Hz, 60 ms polling, switch-on at 60 s without ramp-up, switch-off at 360 s, center position 2.0 mm, amplitude 0.5 mm, noise 0.004 mm.
 - **Signal:** fundamental plus 2nd and 3rd harmonic (12 % and 5 %, so not a perfect sine), noise, tiny drift (0.0002 mm/s) and quantization to 1 digit = 0.25 µm.
 - **Further settings:** start phase, ramp-up and ramp-down duration, trailing time, timestamp jitter, random seed (`--help` shows all options).
-- **`synthetic_truth.json`:** switch-on time, switch-off time, max/min and their times for the **noise-free** curve in steady operation. This lets you check whether the analysis is correct (the drift is not included there).
+- **Console output:** max/min and their times for the **noise-free** curve in steady operation, to check the analysis against (the drift is not included).
 
 ## 3. Analysis (`csv_analysing.ipynb`)
 
@@ -104,6 +103,6 @@ The notebook currently reads `Input_csv/inductive_1.csv`. For synthetic data set
 - Sampling at 60 ms (16.7 Hz) limits the time resolution of fast signals.
 
 ## Open points
-- Determine the **switch-on time**: fit the stable operation, then trace the deviation backwards until the signal "breaks away". The generator provides the truth for this (`switch_on_s`).
+- Determine the **switch-on time**: fit the stable operation, then trace the deviation backwards until the signal "breaks away". The switch-on time is a generator setting (`switch_on_s`).
 - **Time position of the extrema:** the fit now provides it (cell 6); a numerical comparison with the extrema of the measured data per period is still missing.
 - The phase shift to `referenz.csv` is built in (cells 7-8). Its accuracy is limited by the start point (knee detection, about 2° on synthetic data). Still missing: the phase difference of two measurements recorded simultaneously via the reference sensor (see `IO-Link Monitor/README.md`).

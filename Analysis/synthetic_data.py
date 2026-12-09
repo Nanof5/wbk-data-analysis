@@ -6,7 +6,6 @@ Sequence: constant start -> switch-on (wave starts) -> steady operation (slightl
 Files (all in the Analysis/ folder):
   <name>_settings.json  INPUT. Change the values here. Never overwritten; if missing, it is created with default values.
   <name>.csv            OUTPUT, rewritten on every run.
-  <name>_truth.json     OUTPUT: the true values (switch-on time, max/min) for cross-checking, rewritten on every run.
 Command line options (e.g. --phase-deg 90) override the settings for this run only.
 """
 import argparse, csv, json, os, math, random
@@ -38,7 +37,7 @@ a = p.parse_args()
 
 csv_path = os.path.join(folder, a.output)  # absolute paths stay absolute
 base = csv_path[:-4] if csv_path.endswith(".csv") else csv_path
-settings_path, truth_path = base + "_settings.json", base + "_truth.json"
+settings_path = base + "_settings.json"
 
 if os.path.exists(settings_path):
     with open(settings_path, encoding="utf-8") as f:
@@ -104,17 +103,12 @@ with open(csv_path, "w", newline="", encoding="utf-8-sig") as f:
         w.writerow([datetime.fromtimestamp(ts).isoformat(timespec="milliseconds"), f"{ts:.3f}",
                     dec(m, 4), d, "", f"{d:04X}"])
 
-# truth: max/min of the noise-free curve in steady operation (after the ramp-up)
+# max/min of the noise-free curve in steady operation (after the ramp-up)
 tf = [t_full + k * 0.001 for k in range(int((t_off - t_full) / 0.001))]
 sv = [signal(x) for x in tf]
 imax, imin = sv.index(max(sv)), sv.index(min(sv))
-truth = dict(switch_on_s=t_on, ramp_up_end_s=t_full, switch_off_s=t_off, unix_start=unix0,
-             max_mm=sv[imax], min_mm=sv[imin], t_max_s=tf[imax], t_min_s=tf[imin], used_settings=s)
-with open(truth_path, "w", encoding="utf-8") as f:
-    json.dump(truth, f, indent=2, ensure_ascii=False)
 
 print(f"Settings: {settings_path} ({settings_status})" + (f", overridden by option: {', '.join(overridden)}" if overridden else ""))
 print(f"CSV:      {csv_path}  ({n} rows, {t_end:.0f} s, polling {s['polling_ms']:g} ms = {1/dt:.2f} Hz, start phase {s['start_phase_deg']:g}°)")
-print(f"Truth:    {truth_path}")
-print(f"Max {truth['max_mm']:.4f} mm at {truth['t_max_s']:.2f} s, min {truth['min_mm']:.4f} mm at {truth['t_min_s']:.2f} s, switch-on at {t_on:g} s")
+print(f"Max {sv[imax]:.4f} mm at {tf[imax]:.2f} s, min {sv[imin]:.4f} mm at {tf[imin]:.2f} s, switch-on at {t_on:g} s")
 print("✔ Generation successful")
