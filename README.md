@@ -77,24 +77,25 @@ The cells run **in order** and build on each other.
 
 | Cell | Purpose | Settings |
 |---|---|---|
-| 0 | Read the CSV (`folder`, file name), `time_ms` = ms since measurement start, helper function `display_df` for the plots | `points_only` (only real samples with a thin line) |
-| 1 | Cut from the first row below 6 mm (sensor "in measuring range") | – |
-| 2 | Limit the time range by hand | `manual_offset` (left), `manual_offset_end` (right, `None` = until the end), both in ms since measurement start |
-| 3 | Find **start point and end point** | `step_mm`, `search_window_ms`, `noise_mm`, `measure_window_ms` |
-| 4 | **Harmonic fit** (sine + overtones) with max/min, amplitude per harmonic, plot | `frequency_hz`, `n_harmonics` |
-| 5 | **Periods overlaid** (phase = time modulo period), fit drawn on top | – |
-| 6 | **Position of the extrema** from the fit: times per period and phase in degrees, start point = 0° | – |
-| 7 | **Phase shift to the reference** (`Input_csv/referenz.csv`): one line with the shift of max and min in degrees (negative = earlier than the reference); runs the reference through the same pipeline | `reference_file` |
-| 8 | Test: `test_phase_10` / `test_phase_20` against the reference, expected −10° / −20° (measured: within about 2°) | – |
+| 0 | **All functions** (no output): `load_csv`, `trim_to_range`, `find_start_end`, `fit_section`, `extrema_times`, `phase_shift` and the plot helpers; the containers `Curve` (one measurement) and `Fit` (fit result) | – |
+| 1 | **Settings and data:** reads the reference and the measurement into the list `curves` | files, `below_mm`, `manual_offset(_end)`, `step_mm`, `search_window_ms`, `noise_mm`, `measure_window_ms`, `frequency_hz`, `n_harmonics` |
+| 2 | **Step 1, initial state:** both data frames and the raw curves | – |
+| 3 | **Step 2, start and end point:** cut to the measuring range, place start (knee) and end point automatically, plot | see cell 1 |
+| 4 | **Step 3, fit:** sine + overtones between start and end point, max/min with phase in degrees, plot with extrema, periods overlaid | see cell 1 |
+| 5 | **Step 4, phase shift:** shift of max and min of the measurement relative to the reference, in degrees (negative = earlier) | – |
 
-**Start point (cell 3):** A sliding time window is used to find the first moment at which the change exceeds `step_mm`. From there the search goes back to the **knee** between the flat part and the oscillation: the start point is the last point that deviates at most `noise_mm` from the flat base level. The end point is the first sample `measure_window_ms` after the start point. The window `search_window_ms` must include the flat part before the knee.
+Cells 2-4 treat reference and measurement identically, one subplot each. Everything is set in cell 1; the cells only call the functions from cell 0.
 
-**Fit (cell 4):** Only the section between start and end point is fitted. Because the frequency is known, the fit is linear (least squares on a constant plus cos/sin per harmonic), without guessing and without convergence problems. Max and min come from the **fitted curve** over one period, not from individual samples. Keep `n_harmonics` small (e.g. 3), otherwise noise gets fitted. With `frequency_hz = None` the cell roughly estimates the frequency from the data; better enter it yourself.
-
-**Period plot (cell 5):** Every point is sorted in at its phase and colored by period number. If the colors lie on top of each other, frequency and timestamps are correct. If they fan out, the frequency is slightly wrong or the signal drifts.
+- **Reference:** `Input_csv/referenz.csv` (currently synthetic, start phase 0°).
+- **Measurement:** `measurement_file` in cell 1. Test files: `Analysis/test_phase_10.csv` (expected −10°) and `Analysis/test_phase_20.csv` (expected −20°); measured within about 2° on synthetic data, and the notebook currently shows `test_phase_20`.
+- **Cut (cell 3):** from the first row below `below_mm`, then the manual limits `manual_offset` (left) and `manual_offset_end` (right, `None` = until the end), in ms since measurement start.
+- **Start point (cell 3):** A sliding time window is used to find the first moment at which the change exceeds `step_mm`. From there the search goes back to the **knee** between the flat part and the oscillation: the start point is the last point that deviates at most `noise_mm` from the flat base level. The end point is the first sample `measure_window_ms` after the start point. The window `search_window_ms` must include the flat part before the knee.
+- **Fit (cell 4):** Only the section between start and end point is fitted. Because the frequency is known, the fit is linear (least squares on a constant plus cos/sin per harmonic), without guessing and without convergence problems. Max and min come from the **fitted curve** over one period, not from individual samples. Keep `n_harmonics` small (e.g. 3), otherwise noise gets fitted. With `frequency_hz = None` the frequency is roughly estimated from the data; better enter it yourself.
+- **Period plot (cell 4):** Every point is sorted in at its phase and colored by period number. If the colors lie on top of each other, frequency and timestamps are correct. If they fan out, the frequency is slightly wrong or the signal drifts.
+- **Phase shift (cell 5):** shift = phase of the measurement − phase of the reference, wrapped into −180° … +180°. The phase is measured from each file's own start point (0°), so the result depends on how precisely the start point is found.
 
 ### Switching between data sources
-The notebook currently reads `Input_csv/inductive_1.csv`. For synthetic data set `folder = "Analysis/"` and the file name `synthetic.csv` in cell 0, and adjust the frequency in cell 4 if needed. On `inductive_1.csv` with 1/60 Hz and 3 harmonics the fit gave R² ≈ 0.998; the peaks there rise slightly over five periods (drift), which a fixed sine does not model.
+Change `measurement_file` in cell 1 (e.g. `Analysis/synthetic.csv` or `Input_csv/inductive_1.csv`). Note that `inductive_1.csv` needs its own cut and start point settings: with the settings for the synthetic files the fit there is poor (R² ≈ 0.89, end point missing).
 
 ## Assumptions and limits
 - Timestamps are correct, the frequency is known and set precisely. Otherwise the overlay smears.
@@ -104,5 +105,5 @@ The notebook currently reads `Input_csv/inductive_1.csv`. For synthetic data set
 
 ## Open points
 - Determine the **switch-on time**: fit the stable operation, then trace the deviation backwards until the signal "breaks away". The switch-on time is a generator setting (`switch_on_s`).
-- **Time position of the extrema:** the fit now provides it (cell 6); a numerical comparison with the extrema of the measured data per period is still missing.
-- The phase shift to `referenz.csv` is built in (cells 7-8). Its accuracy is limited by the start point (knee detection, about 2° on synthetic data). Still missing: the phase difference of two measurements recorded simultaneously via the reference sensor (see `IO-Link Monitor/README.md`).
+- **Time position of the extrema:** the fit now provides it (cell 4, plot and printed phases); a numerical comparison with the extrema of the measured data per period is still missing.
+- The phase shift to `referenz.csv` is built in (cell 5). Its accuracy is limited by the start point (knee detection, about 2° on synthetic data). Still missing: the phase difference of two measurements recorded simultaneously via the reference sensor (see `IO-Link Monitor/README.md`).
