@@ -22,7 +22,7 @@ echo Baue IO-Link-Monitor.exe ...
 rmdir /s /q build 2>nul
 echo.
 echo Fertig: %~dp0IO-Link-Monitor.exe
-echo Die .exe kann zusammen mit kalibrierung_temperatur.json / kalibrierung_induktiv.json in einen beliebigen Ordner kopiert werden.
+echo Die .exe kann zusammen mit kalibrierung_induktiv.json / verbindung.json in einen beliebigen Ordner kopiert werden.
 pause
 exit /b 0
 :fehler

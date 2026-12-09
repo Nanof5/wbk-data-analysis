@@ -48,8 +48,8 @@ With an active reference sensor, the monitor adds further columns with the prefi
 
 Web dashboard (default `http://localhost:8080`) for IO-Link sensors on an **ifm AL1102** master (IoT Core API over HTTP).
 
-- **Views:** Temperatur (temperature, autosen AT001), Induktiv (inductive, distance calibration), Referenz (reference, second inductive sensor), Verbindung (connection: master, ports, network).
-- **Features:** live graph, min/max/noise, calibration (temperature 1-/2-point/manual; inductive piecewise linear or best-fit line, zero point), process data decoding, CSV export.
+- **Views:** Induktiv (inductive, distance calibration; the value of the reference sensor is shown below the chart), Referenz (reference, settings of the second inductive sensor), Verbindung (connection: master, ports, network).
+- **Features:** live graph, min/max/noise, calibration (inductive: piecewise linear or best-fit line, zero point), process data decoding, CSV export.
 - **Start:** `IO-Link Monitor/Start_Linux.sh`, `Start_macOS.command` or `Start_Windows.bat`, or directly `python3 iolink_monitor.py`.
 - **Limit:** the IoT Core API allows at most about **16.7 Hz** (60 ms per request).
 - While the monitor is running, the master does not answer a second connection.

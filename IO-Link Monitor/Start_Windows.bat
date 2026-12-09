@@ -1,5 +1,5 @@
 @echo off
-rem Startet den IO-Link Monitor (Temperatur + Induktiv) unter Windows per Doppelklick
+rem Startet den IO-Link Monitor (Induktiv + Referenz) unter Windows per Doppelklick
 rem und oeffnet das Dashboard im Browser. Beenden ueber den "Beenden"-Knopf im Dashboard
 rem oder dieses Fenster schliessen. Startet auch ohne Master (siehe Reiter "Verbindung").
 rem Optionen werden durchgereicht, z. B.:
