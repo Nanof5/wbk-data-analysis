@@ -1,7 +1,7 @@
 {
   "freq_hz": 0.016666666666666666,
   "polling_ms": 60.0,
-  "start_phase_deg": 10.0,
+  "start_phase_deg": 350.0,
   "switch_on_s": 60.0,
   "ramp_up_s": 0.0,
   "switch_off_s": 360.0,
