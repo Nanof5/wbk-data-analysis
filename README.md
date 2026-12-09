@@ -82,7 +82,7 @@ The cells run **in order** and build on each other.
 | 2 | **Step 1, initial state:** both data frames and the raw curves | – |
 | 3 | **Step 2, start and end point:** cut to the measuring range, coarse start point from the knee, refined start point from the fit (see below), end point, overview plot and zoom on the start | see cell 1 |
 | 4 | **Step 3, fit:** sine + overtones between start and end point, max/min with phase in degrees, plot with extrema, periods overlaid | see cell 1 |
-| 5 | **Step 4, phase shift:** shift of max and min of the measurement relative to the reference, in degrees (positive = later, i.e. lagging; negative = earlier) | – |
+| 5 | **Step 4, phase shift:** shift of max and min of the measurement relative to the reference, in degrees (positive = extrema later than the reference, i.e. lagging; negative = earlier, i.e. leading), plus a table of the phases of max and min of both files | – |
 
 Cells 2-4 treat reference and measurement identically, one subplot each. Everything is set in cell 1; the cells only call the functions from cell 0.
 
