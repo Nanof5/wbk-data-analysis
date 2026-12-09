@@ -26,7 +26,7 @@ Generator        ──►  CSV (synthetic)         ──┘
 | `csv_analysing.ipynb` | Analysis (Jupyter notebook, runs in VS Code) |
 | `Input_csv/inductive_1.csv` | Real measurement (about 2,190 rows, 60 ms grid) |
 | `Input_csv/referenz.csv` | **Reference** for the phase comparison (currently synthetic, start phase 0°; replace it with a real measurement) |
-| `Analysis/test_phase_60.csv`, `test_phase_150.csv` | Synthetic test files: no ramp-up, same frequency, start phase 60° / 150° |
+| `Analysis/test_phase_10.csv`, `test_phase_20.csv` | Synthetic test files: no ramp-up, same frequency, start phase 10° / 20° |
 
 ## The shared CSV format
 
@@ -85,7 +85,7 @@ The cells run **in order** and build on each other.
 | 5 | **Periods overlaid** (phase = time modulo period), fit drawn on top | – |
 | 6 | **Position of the extrema** from the fit: times per period and phase in degrees, start point = 0° | – |
 | 7 | **Phase shift to the reference** (`Input_csv/referenz.csv`): one line with the shift of max and min in degrees (negative = earlier than the reference); runs the reference through the same pipeline | `reference_file` |
-| 8 | Test: `test_phase_60` / `test_phase_150` against the reference, expected −60° / −150° (measured: within about 2°) | – |
+| 8 | Test: `test_phase_10` / `test_phase_20` against the reference, expected −10° / −20° (measured: within about 2°) | – |
 
 **Start point (cell 3):** A sliding time window is used to find the first moment at which the change exceeds `step_mm`. From there the search goes back to the **knee** between the flat part and the oscillation: the start point is the last point that deviates at most `noise_mm` from the flat base level. The end point is the first sample `measure_window_ms` after the start point. The window `search_window_ms` must include the flat part before the knee.
 
