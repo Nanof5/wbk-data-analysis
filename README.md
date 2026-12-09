@@ -58,7 +58,7 @@ Web dashboard (default `http://localhost:8080`) for IO-Link sensors on an **ifm 
 ## 2. Generator for synthetic data
 
 `Analysis/synthetic_data.py` creates a CSV in the monitor format with a sequence like in the real measurement:
-**constant start → switch-on (optionally with ramp-up) → steady operation → switch-off → constant end.**
+**constant start (at the value of the curve at the start phase) → switch-on (optionally with ramp-up) → steady operation → switch-off → constant end.**
 
 ```bash
 python3 Analysis/synthetic_data.py                  # reads Analysis/synthetic_settings.json
@@ -77,19 +77,19 @@ The cells run **in order** and build on each other.
 
 | Cell | Purpose | Settings |
 |---|---|---|
-| 0 | **All functions** (no output): `load_csv`, `trim_to_range`, `find_start_end`, `fit_section`, `extrema_times`, `phase_shift` and the plot helpers; the containers `Curve` (one measurement) and `Fit` (fit result) | – |
-| 1 | **Settings and data:** reads the reference and the measurement into the list `curves` | files, `below_mm`, `manual_offset(_end)`, `step_mm`, `search_window_ms`, `noise_mm`, `measure_window_ms`, `frequency_hz`, `n_harmonics` |
+| 0 | **All functions** (no output): `load_csv`, `trim_to_range`, `find_start_end`, `refine_start`, `fit_section`, `evaluate_fit`, `extrema_times`, `phase_shift` and the plot helpers; the containers `Curve` (one measurement) and `Fit` (fit result) | – |
+| 1 | **Settings and data:** reads the reference and the measurement into the list `curves` | files, `below_mm`, `manual_offset(_end)`, `step_mm`, `search_window_ms`, `noise_mm`, `measure_window_ms`, `frequency_hz`, `n_harmonics`, `trend` |
 | 2 | **Step 1, initial state:** both data frames and the raw curves | – |
-| 3 | **Step 2, start and end point:** cut to the measuring range, place start (knee) and end point automatically, plot | see cell 1 |
+| 3 | **Step 2, start and end point:** cut to the measuring range, coarse start point from the knee, refined start point from the fit (see below), end point, overview plot and zoom on the start | see cell 1 |
 | 4 | **Step 3, fit:** sine + overtones between start and end point, max/min with phase in degrees, plot with extrema, periods overlaid | see cell 1 |
 | 5 | **Step 4, phase shift:** shift of max and min of the measurement relative to the reference, in degrees (positive = later, i.e. lagging; negative = earlier) | – |
 
 Cells 2-4 treat reference and measurement identically, one subplot each. Everything is set in cell 1; the cells only call the functions from cell 0.
 
 - **Reference:** `Input_csv/referenz.csv` (currently synthetic, start phase 0°).
-- **Measurement:** `measurement_file` in cell 1. Test files: `Analysis/test_phase_10.csv` (expected +10°, lags the reference) and `Analysis/test_phase_20.csv` (expected +20°); measured within about 2° on synthetic data, and the notebook currently shows `test_phase_20`.
+- **Measurement:** `measurement_file` in cell 1. Test files: `Analysis/test_phase_10.csv` (expected +10°, lags the reference) and `Analysis/test_phase_20.csv` (expected +20°); measured within about 0.1° on these synthetic files, and the notebook currently shows `test_phase_20`.
 - **Cut (cell 3):** from the first row below `below_mm`, then the manual limits `manual_offset` (left) and `manual_offset_end` (right, `None` = until the end), in ms since measurement start.
-- **Start point (cell 3):** A sliding time window is used to find the first moment at which the change exceeds `step_mm`. From there the search goes back to the **knee** between the flat part and the oscillation: the start point is the last point that deviates at most `noise_mm` from the flat base level. The end point is the first sample `measure_window_ms` after the start point. The window `search_window_ms` must include the flat part before the knee.
+- **Start point (cell 3):** *Coarse:* a sliding time window finds the first moment at which the change exceeds `step_mm`; from there the search goes back to the **knee**, the last point that deviates at most `noise_mm` from the flat base level (rest level). `search_window_ms` must include the flat part before the knee. *Refined:* the oscillation starts without a jump, i.e. the rest level equals the value of the curve at the start phase, so the knee is only a soft transition and is found too late (up to about 25° of phase, depending on the start phase). The fit does not depend on the exact start point, so it is extended backwards to the rest level: the start point is where it meets the rest level (`refine_start`; of all crossings and extrema around the coarse start the one is taken whose model "rest level before, fit after" matches the data best). The start point may lie between two samples. The end point is the first sample `measure_window_ms` after the coarse start point.
 - **Fit (cell 4):** Only the section between start and end point is fitted. Because the frequency is known, the fit is linear (least squares on a constant plus cos/sin per harmonic), without guessing and without convergence problems. Max and min come from the **fitted curve** over one period, not from individual samples. Keep `n_harmonics` small (e.g. 3), otherwise noise gets fitted. With `frequency_hz = None` the frequency is roughly estimated from the data; better enter it yourself.
 - **Period plot (cell 4):** Every point is sorted in at its phase and colored by period number. If the colors lie on top of each other, frequency and timestamps are correct. If they fan out, the frequency is slightly wrong or the signal drifts.
 - **Phase shift (cell 5):** shift = phase of the measurement − phase of the reference, wrapped into −180° … +180°. The phase is measured from each file's own start point (0°), so the result depends on how precisely the start point is found.
@@ -99,11 +99,11 @@ Change `measurement_file` in cell 1 (e.g. `Analysis/synthetic.csv` or `Input_csv
 
 ## Assumptions and limits
 - Timestamps are correct, the frequency is known and set precisely. Otherwise the overlay smears.
-- The fit contains no trend. Max/min are averages over all periods, not per period.
+- The fit contains a linear drift term (`trend`), but no other trend. Max/min are averages over all periods, not per period. The flat part before the oscillation is assumed to drift with the same rate.
 - Cell 1 assumes that the measurement starts below 6 mm.
 - Sampling at 60 ms (16.7 Hz) limits the time resolution of fast signals.
 
 ## Open points
 - Determine the **switch-on time**: fit the stable operation, then trace the deviation backwards until the signal "breaks away". The switch-on time is a generator setting (`switch_on_s`).
 - **Time position of the extrema:** the fit now provides it (cell 4, plot and printed phases); a numerical comparison with the extrema of the measured data per period is still missing.
-- The phase shift to `referenz.csv` is built in (cell 5). Its accuracy is limited by the start point (knee detection, about 2° on synthetic data). Still missing: the phase difference of two measurements recorded simultaneously via the reference sensor (see `IO-Link Monitor/README.md`).
+- The phase shift to `referenz.csv` is built in (cell 5). Its accuracy is limited by the start point: on simulated continuous starts the refined start point is within about 0.3° without drift and within about 2° with the generator's drift and noise; the worst case is a start in the extremum (270° in the simulation, about 8° with drift). Real data is still untested. Still missing: the phase difference of two measurements recorded simultaneously via the reference sensor (see `IO-Link Monitor/README.md`).

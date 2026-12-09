@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generates a synthetic CSV in the format of the IO-Link Monitor (inductive, calibrated).
 
-Sequence: constant start -> switch-on (wave starts) -> steady operation (slightly imperfect sine) -> switch-off -> constant end.
+Sequence: constant start (at the value of the curve at the start phase) -> switch-on (wave starts) -> steady operation (slightly imperfect sine) -> switch-off -> constant end.
 
 Files (all in the Analysis/ folder):
   <name>_settings.json  INPUT. Change the values here. Never overwritten; if missing, it is created with default values.
@@ -72,12 +72,15 @@ def smooth(x):  # smooth rise from 0 to 1
     x = min(max(x, 0.0), 1.0)
     return x * x * (3 - 2 * x)
 
+def wave(ph):
+    """Not quite a perfect sine: fundamental plus 2nd and 3rd harmonic."""
+    return math.sin(ph) + 0.12 * math.sin(2 * ph + 0.7) + 0.05 * math.sin(3 * ph - 0.4)
+
 def signal(t):
+    if t <= t_on:   # flat start: rest level = value of the curve at the start phase (no jump at switch-on)
+        return s["offset_mm"] + s["amplitude_mm"] * (1.0 if s["ramp_up_s"] <= 0 else 0.0) * wave(phi0)
     env = smooth((t - t_on) / max(s["ramp_up_s"], 1e-9)) * (1 - smooth((t - t_off) / max(s["ramp_down_s"], 1e-9)))
-    ph = 2 * math.pi * s["freq_hz"] * (t - t_on) + phi0
-    # not quite perfect sine: 2nd and 3rd harmonic
-    wave = math.sin(ph) + 0.12 * math.sin(2 * ph + 0.7) + 0.05 * math.sin(3 * ph - 0.4)
-    return s["offset_mm"] + s["amplitude_mm"] * env * wave
+    return s["offset_mm"] + s["amplitude_mm"] * env * wave(2 * math.pi * s["freq_hz"] * (t - t_on) + phi0)
 
 # time axis with (optional) jitter, starting at a "real" Unix time
 dt = s["polling_ms"] / 1000
