@@ -26,6 +26,8 @@ Generator        ──►  CSV (synthetic)         ──┘
 | `Analysis/synthetic_truth.json` | **Output** of the generator: the true values for cross-checking |
 | `csv_analysing.ipynb` | Analysis (Jupyter notebook, runs in VS Code) |
 | `Input_csv/inductive_1.csv` | Real measurement (about 2,190 rows, 60 ms grid) |
+| `Input_csv/referenz.csv` | **Reference** for the phase comparison (currently synthetic, start phase 0°; replace it with a real measurement) |
+| `Analysis/test_phase_60.csv`, `test_phase_150.csv` | Synthetic test files: no ramp-up, same frequency, start phase 60° / 150° |
 
 ## The shared CSV format
 
@@ -83,6 +85,8 @@ The cells run **in order** and build on each other.
 | 4 | **Harmonic fit** (sine + overtones) with max/min, amplitude per harmonic, plot | `frequency_hz`, `n_harmonics` |
 | 5 | **Periods overlaid** (phase = time modulo period), fit drawn on top | – |
 | 6 | **Position of the extrema** from the fit: times per period and phase in degrees, start point = 0° | – |
+| 7 | **Phase shift to the reference** (`Input_csv/referenz.csv`): one line with the shift of max and min in degrees (negative = earlier than the reference); runs the reference through the same pipeline | `reference_file` |
+| 8 | Test: `test_phase_60` / `test_phase_150` against the reference, expected −60° / −150° (measured: within about 2°) | – |
 
 **Start point (cell 3):** A sliding time window is used to find the first moment at which the change exceeds `step_mm`. From there the search goes back to the **knee** between the flat part and the oscillation: the start point is the last point that deviates at most `noise_mm` from the flat base level. The end point is the first sample `measure_window_ms` after the start point. The window `search_window_ms` must include the flat part before the knee.
 
@@ -102,4 +106,4 @@ The notebook currently reads `Input_csv/inductive_1.csv`. For synthetic data set
 ## Open points
 - Determine the **switch-on time**: fit the stable operation, then trace the deviation backwards until the signal "breaks away". The generator provides the truth for this (`switch_on_s`).
 - **Time position of the extrema:** the fit now provides it (cell 6); a numerical comparison with the extrema of the measured data per period is still missing.
-- The **phase difference** of two measurements recorded one after the other via the reference sensor (see `IO-Link Monitor/README.md`) is not yet built into the notebook.
+- The phase shift to `referenz.csv` is built in (cells 7-8). Its accuracy is limited by the start point (knee detection, about 2° on synthetic data). Still missing: the phase difference of two measurements recorded simultaneously via the reference sensor (see `IO-Link Monitor/README.md`).

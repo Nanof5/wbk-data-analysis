@@ -1,0 +1,25 @@
+{
+  "switch_on_s": 60.0,
+  "ramp_up_end_s": 60.0,
+  "switch_off_s": 360.0,
+  "unix_start": 1796202000.0,
+  "max_mm": 2.467250608245158,
+  "min_mm": 1.4800549842487016,
+  "t_max_s": 61.187,
+  "t_min_s": 276.308,
+  "used_settings": {
+    "freq_hz": 0.016666666666666666,
+    "polling_ms": 60.0,
+    "start_phase_deg": 60.0,
+    "switch_on_s": 60.0,
+    "ramp_up_s": 0.0,
+    "switch_off_s": 360.0,
+    "ramp_down_s": 10.0,
+    "trailing_s": 30.0,
+    "offset_mm": 2.0,
+    "amplitude_mm": 0.5,
+    "noise_mm": 0.004,
+    "jitter_s": 0.0,
+    "seed": 1
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "freq_hz": 0.016666666666666666,
+  "polling_ms": 60.0,
+  "start_phase_deg": 0.0,
+  "switch_on_s": 60.0,
+  "ramp_up_s": 0.0,
+  "switch_off_s": 360.0,
+  "ramp_down_s": 10.0,
+  "trailing_s": 30.0,
+  "offset_mm": 2.0,
+  "amplitude_mm": 0.5,
+  "noise_mm": 0.004,
+  "jitter_s": 0.0,
+  "seed": 1
+}
