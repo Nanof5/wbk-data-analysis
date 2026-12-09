@@ -1,11 +1,11 @@
 # IO-Link Monitor
 
 Live-Anzeige, Kalibrierung und CSV-Export für IO-Link-Sensoren an einem **ifm AL1102** IO-Link-Master (PROFINET, IoT-Core-API).
-Ansichten im Dashboard: **Induktiv** (induktiver Sensor mit Abstandskalibrierung; darunter der Messwert des Referenzsensors),
-**Referenz** (Einstellungen des zweiten induktiven Sensors, gleiche Funktionen) und **Verbindung** (Master-Status, IP wechseln, Ports, PC-Netzwerk). Startet auch ohne angeschlossenen Master.
+Ansichten im Dashboard: **Induktiv** (Messsensor und Referenzsensor zusammen: Graphen untereinander, darunter in zwei Spalten
+Abstandskalibrierung und Dekodierung je Sensor) und **Verbindung** (Master-Status, IP wechseln, Ports, PC-Netzwerk). Startet auch ohne angeschlossenen Master.
 Nur Python-Standardbibliothek, läuft auf Linux, macOS und Windows.
 
-*Stand: 2026-12-09 (Temperatur-Ansicht entfernt, Referenz-Messwert unter dem Induktiv-Graph)*
+*Stand: 2026-12-09 (Temperatur-Ansicht entfernt, Messsensor und Referenz in einer Ansicht mit zwei Spalten)*
 
 ## Ziel und nächste Schritte
 
@@ -45,7 +45,7 @@ IP des Masters unbekannt? Er sendet sie per LLDP: `sudo tcpdump -i <iface> -nn -
 | Direkt | `python3 iolink_monitor.py` |
 
 - Alle Starter öffnen nur das Dashboard, wenn der Monitor schon läuft.
-- Dashboard: http://localhost:8080 (Induktiv), …/#ref (Referenz), …/#verb (Verbindung).
+- Dashboard: http://localhost:8080 (Induktiv, mit Referenz), …/#verb (Verbindung).
 - Startet auch ohne Master; der Master kann später eingesteckt werden, der Monitor verbindet von selbst.
 - Optionen (Starter reichen sie durch): `--master` (überschreibt die IP aus `verbindung.json`), `--induktiv-port`, `--ref-port` (Referenzsensor, 0 = aus), `--intervall`, `--web`, `--max`, `--kein-browser`.
 - Windows: Das Konsolenfenster bleibt offen, solange der Monitor läuft. Schließen beendet ihn.
@@ -56,7 +56,7 @@ IP des Masters unbekannt? Er sendet sie per LLDP: `sudo tcpdump -i <iface> -nn -
 ## Bedienung
 
 ### Allgemein
-- Oben Umschalten zwischen **Induktiv**, **Referenz** und **Verbindung**. Pro Ansicht: Port, Zeitfenster, Abtastung (60 ms … 10 s), Pause.
+- Oben Umschalten zwischen **Induktiv** und **Verbindung**. In *Induktiv*: Port Messung, Port Referenz, Zeitfenster, Abtastung (60 ms … 10 s), Pause.
 - **CSV exportieren:** `;`-getrennt, Dezimalkomma, UTF-8 mit BOM (Excel-tauglich), inkl. Rohwert-Hex.
 - **Daten löschen** und **Beenden** brauchen einen zweiten Klick. Messwerte liegen nur im RAM – vor dem Beenden exportieren.
 
@@ -72,8 +72,12 @@ IP des Masters unbekannt? Er sendet sie per LLDP: `sudo tcpdump -i <iface> -nn -
 - In den anderen Ansichten erscheint bei getrenntem Master ein roter Hinweis; Messwerte bleiben erhalten, der Graph zeigt eine Lücke.
 
 ### Induktiv
-1. Sensor anstecken, oben den **Port** wählen.
-2. **Prozessdaten dekodieren** (unten): Startbit, Bitlänge, Vorzeichen, Faktor, Einheit und Schaltbit laut Datenblatt/IODD
+Die Ansicht hat oben die Kacheln und den Graphen des **Messsensors**, direkt darunter den **Referenzsensor**. Unter den Graphen stehen
+**zwei Spalten**: links der Messsensor, rechts der Referenzsensor, jeweils mit eigener Abstandskalibrierung und Dekodierung
+(gleiche Funktionen, eigene Einstellungen). Die folgende Anleitung gilt für jede der beiden Spalten.
+
+1. Sensor anstecken, oben bei **Port Messung** bzw. **Port Referenz** den Port wählen.
+2. **Prozessdaten dekodieren** (in der Spalte): Startbit, Bitlänge, Vorzeichen, Faktor, Einheit und Schaltbit laut Datenblatt/IODD
    (*ProcessDataIn*, Bit-Offset gezählt ab dem niederwertigsten Bit). Die Bitanzeige zeigt live, welche Bits gelesen werden
    (blau = Wert, orange = Schaltbit). Eine Dekodierung, die nicht in die Prozessdaten passt, wird abgelehnt.
 3. **Abstandskalibrierung:** Messobjekt auf bekannte Abstände bringen (Fühlerlehre, Endmaß, Mikrometertisch),
@@ -85,7 +89,7 @@ IP des Masters unbekannt? Er sendet sie per LLDP: `sudo tcpdump -i <iface> -nn -
 4. **Nullpunkt:** *Auf 0 setzen* zeigt Wege relativ zur aktuellen Position.
 
 Kacheln: Abstand, Min, Max, Spanne, Rauschen σ; der Schaltausgang erscheint als grünes Band unten im Graph.
-Unter dem Graph steht der **Messwert des Referenzsensors** (aktueller Wert, Schaltausgang und eigener Zeitverlauf mit demselben Zeitfenster), sobald im Reiter *Referenz* ein Port gewählt ist.
+Unter dem Graph steht der **Messwert des Referenzsensors** (aktueller Wert, Schaltausgang und eigener Zeitverlauf mit demselben Zeitfenster), sobald oben bei *Port Referenz* ein Port gewählt ist.
 Eine Änderung von Startbit/Länge/Vorzeichen/Faktor löscht die Kalibrierpunkte (zweiter Klick nötig);
 gespeicherte Messwerte werden dabei neu ausgewertet.
 
@@ -93,18 +97,18 @@ gespeicherte Messwerte werden dabei neu ausgewertet.
 Zweiter induktiver Sensor, der eine Marke an der Achse erfasst. Er liefert den gemeinsamen Nullpunkt, um nacheinander
 aufgenommene Messungen zu vergleichen.
 
-1. Reiter **Referenz**: dieselben Funktionen wie *Induktiv* (Port, Dekodierung, Abstandskalibrierung, Nullpunkt,
-   Kacheln, Graph), aber eigene Einstellungen. Schaltbit ist standardmäßig 0 (niederwertigstes Bit), -1 = keines.
+1. Rechte Spalte unter den Graphen: dieselben Funktionen wie links (Dekodierung, Abstandskalibrierung, Nullpunkt),
+   aber eigene Einstellungen. Schaltbit ist standardmäßig 0 (niederwertigstes Bit), -1 = keines.
 2. **Abtastung auf 60 ms** stellen (Standard ist 1 s) und nicht benötigte Ports abschalten.
-3. Sein Messwert erscheint im Reiter *Induktiv* unter dem Graph, sein Schaltsignal dort zusätzlich als orangefarbenes Band oben im Graph (im Reiter *Referenz* grün unten).
-   Unter dem Graph: Anzahl der Impulse, Periode (Median), Drehzahl bei einer Marke und kürzeste Marke in Messwerten
+3. Sein Messwert erscheint unter dem Graph des Messsensors (Wert, Schaltausgang, Zeitverlauf), sein Schaltsignal zusätzlich als orangefarbenes Band oben im Messgraph.
+   Unter dem Referenz-Graph: Anzahl der Impulse, Periode (Median), Drehzahl bei einer Marke und kürzeste Marke in Messwerten
    (Warnung, wenn nur 1 Messwert). Die Impulse brauchen ein eingestelltes Schaltbit.
-4. CSV (aus beiden Reitern dieselbe Datei): nach den Spalten des Messsensors folgen dieselben mit Präfix `ref_`:
+4. CSV (eine Datei für beide Sensoren): nach den Spalten des Messsensors folgen dieselben mit Präfix `ref_`:
    `ref_abstand_mm` (nur wenn kalibriert), `ref_rohwert_<einheit>`, `ref_schaltausgang`, `ref_rohwert_hex`.
    Sie fehlen, wenn kein Referenzwert aufgezeichnet wurde. Beide Sensoren haben denselben Zeitstempel; Dekodierung und
    Kalibrierung beider stehen in der letzten Kopfspalte. Ist der Port des Messsensors aus, bleiben dessen Spalten leer.
 
-*Daten löschen* leert in beiden Reitern Mess- und Referenzkanal gemeinsam.
+*Daten löschen* leert Mess- und Referenzkanal gemeinsam.
 
 Voraussetzungen für die Phasenauswertung:
 - Referenzsensor ist ein **IO-Link-Gerät** an einem IO-Link-Port (reiner Schaltausgang im DI-Modus wird nicht gelesen).
@@ -149,7 +153,7 @@ Voraussetzungen für die Phasenauswertung:
   signalisiert dem Browser „neu laden“ (Löschen, Portwechsel, neue Dekodierung).
 - Alle Werte einer Abfragerunde bekommen denselben Zeitstempel und werden unter einem Lock angehängt.
 - `ind` und `ref` sind gleich aufgebaut: `sensor(kid)` liefert Port, Dekoder und Kalibrierung, die Befehle `/api/ind/*`
-  wirken je nach `k` im Body auf `ind` oder `ref`, die Browser-Ansicht `v_ind` wird für beide benutzt (`iK`).
+  wirken je nach `k` im Body auf `ind` oder `ref`, die Browser-Ansicht `v_ind` zeigt beide: pro Sensor ein Zustandsobjekt `Z.ind` / `Z.ref` (Dekodierung, Kalibrierfunktion, Rohdaten-Hex), die Spalten werden von `spaltenHtml()` mit Element-Präfix `i_` bzw. `r_` erzeugt.
   `ref` wird `ind` über den Zeitstempel zugeordnet (CSV und `/api/daten?k=ind`, Zeilen `[ts, wert, schaltbit,
   ref_schaltbit|null, ref_wert|null]`; `cfg.ref` enthält Dekodierung und Kalibrierung des Referenzsensors für die Anzeige unter dem Graph). Alte Dateien mit nur `referenz.port`/`schaltbit` werden beim Laden übernommen.
 - Kalibrierung wird angewandt bei Anzeige und CSV, gespeichert werden Rohwerte. Kennlinienfunktion existiert doppelt:
@@ -166,10 +170,10 @@ Voraussetzungen für die Phasenauswertung:
 
 ## Status
 - Auf Linux getestet (bis 2026-11): Ansichten, CSV, Starter `Start_Linux.sh`, Doppelstart. Die Temperatur-Ansicht (autosen AT001, Kalibrierung, coF) wurde am 2026-12-09 entfernt.
-- 2026-12-09: Entfernen der Temperatur und Referenz-Messwert unter dem Induktiv-Graph nur mit simuliertem Master (lokaler Testserver) im Browser geprüft (Induktiv, Referenz, Verbindung, CSV), **nicht mit dem echten AL1102**.
+- 2026-12-09: Entfernen der Temperatur, Referenz-Messwert unter dem Induktiv-Graph, zwei Spalten für Messsensor und Referenz (Reiter *Referenz* entfällt) nur mit simuliertem Master (lokaler Testserver) im Browser geprüft (Induktiv, Referenz, Verbindung, CSV), **nicht mit dem echten AL1102**.
 - Verbindung (2026-11-15): Start ohne Master, Anzeige/Protokoll, IP wechseln, Suche, *PC-IP jetzt setzen* (ohne Änderung) mit dem echten PC getestet;
   Abziehen/Wiedereinstecken nur mit simuliertem Master (lokaler Testserver), **nicht mit dem echten AL1102**. Auto-IP hat bisher nie etwas gesetzt.
-- Induktiv-Ansicht nur mit dem AT001 an Port 1 als Ersatz getestet (Dekodierung, Kalibrierung, Nullpunkt, Schaltbit, CSV,
+- Induktiv-Ansicht (vor 2026-12) nur mit dem AT001 an Port 1 als Ersatz getestet (Dekodierung, Kalibrierung, Nullpunkt, Schaltbit, CSV,
   Speichern über Neustart). **Noch kein induktiver Sensor angeschlossen**; `kalibrierung_induktiv.json` enthält noch keine Kalibrierpunkte.
 - Referenzsensor inkl. eigener Dekodierung/Kalibrierung (2026-11-27, macOS): API, CSV und Oberfläche **nur mit simuliertem
   Master** (lokaler Testserver) getestet, **nicht mit AL1102 und echten Sensoren**.

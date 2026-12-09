@@ -2,7 +2,7 @@
   "port": 1,
   "dekoder": {
     "bitoffset": 0,
-    "bitlaenge": 16,
+    "bitlaenge": 32,
     "signed": false,
     "faktor": 1.0,
     "einheit": "digits",
@@ -10,12 +10,38 @@
   },
   "kal": {
     "modus": "stueckweise",
-    "punkte": [],
+    "punkte": [
+      {
+        "roh": 337466069.823529,
+        "mm": 0.0,
+        "sigma": 332106.779936,
+        "n": 34
+      },
+      {
+        "roh": 2146959360.0,
+        "mm": 6.0,
+        "sigma": 0.0,
+        "n": 34
+      }
+    ],
     "tara": null,
-    "geaendert": ""
+    "geaendert": "2026-12-09T21:25:20"
   },
   "referenz": {
-    "port": 2,
-    "schaltbit": 0
+    "port": 1,
+    "dekoder": {
+      "bitoffset": 0,
+      "bitlaenge": 16,
+      "signed": false,
+      "faktor": 1.0,
+      "einheit": "digits",
+      "schaltbit": 0
+    },
+    "kal": {
+      "modus": "stueckweise",
+      "punkte": [],
+      "tara": null,
+      "geaendert": ""
+    }
   }
 }

@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """IO-Link-Monitor fuer einen ifm IO-Link-Master (IoT Core API) mit zwei induktiven Sensoren:
 
-  * Induktiv   – induktiver Sensor, frei einstellbare Dekodierung der Prozessdaten,
-                 Mehrpunkt-Abstandskalibrierung (Rohwert -> mm), Schaltausgang, Nullpunkt;
-                 darunter der Messwert des Referenzsensors
-  * Referenz   – Einstellungen des zweiten induktiven Sensors (Index, z. B. Marke an der Maschinenachse),
-                 gleiche Dekodierung und Kalibrierung wie der erste
+  * Induktiv   – Messsensor und Referenzsensor (Index, z. B. Marke an der Maschinenachse) in einer Ansicht:
+                 Live-Graphen untereinander, darunter in zwei Spalten je Sensor die frei einstellbare Dekodierung
+                 der Prozessdaten, Mehrpunkt-Abstandskalibrierung (Rohwert -> mm), Schaltausgang, Nullpunkt
+  * Verbindung – Master-Status, IP, Ports, PC-Netzwerk
 
 Alle Ports werden in EINER Anfrage (getdatamulti) gelesen. Live-Graph, CSV-Export.
 Nur Python-Standardbibliothek, laeuft auf Linux, macOS und Windows.
@@ -13,7 +12,7 @@ Nur Python-Standardbibliothek, laeuft auf Linux, macOS und Windows.
     python3 iolink_monitor.py
     python3 iolink_monitor.py --master 169.254.33.228 --induktiv-port 2 --ref-port 3 --intervall 0.06
 
-Danach http://localhost:8080 (Induktiv) bzw. http://localhost:8080/#ref (Referenz).
+Danach http://localhost:8080 (Induktiv) bzw. http://localhost:8080/#verb (Verbindung).
 Einstellungen: kalibrierung_induktiv.json, verbindung.json neben diesem Skript.
 """
 import argparse
@@ -793,8 +792,13 @@ nav a.on{background:var(--card);font-weight:600;box-shadow:0 1px 2px #0002}
 button,select,input{font:inherit;padding:6px 10px;border-radius:7px;border:1px solid var(--line);background:var(--card);color:var(--fg)}
 button{cursor:pointer}button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
 #v_ind button.pri{background:var(--acc2);border-color:var(--acc2)}
-#v_ind.ref .big .val{color:var(--acc)}#v_ind.ref button.pri{background:var(--acc);border-color:var(--acc)}
-#i_legfarbe{background:var(--acc2)}#v_ind.ref #i_legfarbe{background:var(--acc)}
+#i_legfarbe{background:var(--acc2)}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px;align-items:start}
+@media (max-width:900px){.cols{grid-template-columns:1fr}}
+.colhint{margin-top:6px;min-height:4.3em}@media (max-width:900px){.colhint{min-height:0}}
+.col{min-width:0}.col .card{margin-top:10px}.col .ikal{grid-template-columns:1fr}
+.coltitle{font-size:17px;margin:0;padding-bottom:2px;border-bottom:3px solid var(--acc2)}
+.col.ref .coltitle{border-color:var(--acc)}.col.ref button.pri{background:var(--acc);border-color:var(--acc)}
 input{width:90px}input[type=checkbox]{width:auto}
 .sp{flex:1}
 canvas{width:100%;height:380px;display:block}
@@ -830,16 +834,15 @@ td.l,th.l{text-align:left}
 @media (max-width:800px){.grid2{grid-template-columns:1fr}}
 </style></head><body><main>
 <header><h1>IO-Link Monitor</h1>
-<nav><a href="#ind" id="tab_ind">Induktiv</a><a href="#ref" id="tab_ref">Referenz</a><a href="#verb" id="tab_verb">Verbindung</a></nav>
+<nav><a href="#ind" id="tab_ind">Induktiv</a><a href="#verb" id="tab_verb">Verbindung</a></nav>
 <span class="sp"></span>
 <div class="st"><span class="dot" id="dot"></span><span id="stxt">verbinde …</span></div>
 <button id="quit" title="Programm beenden (nicht exportierte Messwerte gehen verloren)">Beenden</button></header>
 <div class="sensor" id="sline"></div>
 <div class="banner" id="banner" hidden>Keine Verbindung zum Master <b id="b_ip"></b> – <span id="b_err"></span>. Die Anzeige läuft weiter und verbindet automatisch neu. <a href="#verb">Verbindung prüfen →</a></div>
 
-<!-- ======================= Induktiv und Referenz (gleiche Ansicht, anderer Sensor) ======================= -->
+<!-- ======================= Induktiv: Messsensor und Referenzsensor ======================= -->
 <section id="v_ind">
-<div class="card" id="i_refhint" style="margin-bottom:10px" hidden><div class="hint"><b>Referenzsensor (Index):</b> optionaler zweiter Sensor, der eine Marke sieht (z. B. einmal pro Umdrehung an der Maschinenachse). Dekodierung und Kalibrierung wie beim Messsensor, aber eigene Einstellungen. Beide werden in derselben Anfrage gelesen und stehen mit gleichem Zeitstempel in einer CSV (Referenz-Spalten mit <code>ref_</code>). Sein Messwert erscheint im Reiter <i>Induktiv</i> als zweiter Graph unter dem Abstand, sein Schaltsignal zusätzlich orange im oberen Graph.</div></div>
 <div class="tiles t5">
  <div class="card big"><div class="lab"><span id="i_curlab">Abstand</span> <span id="i_kalflag"></span></div><div class="val" id="i_cur">–</div>
   <div class="sub"><span id="i_curraw"></span> <span class="sw" id="i_sw" hidden></span></div></div>
@@ -850,10 +853,13 @@ td.l,th.l{text-align:left}
 </div>
 <div class="card">
  <div class="bar">
-  <label class="lab" for="i_port">Port</label><select id="i_port" class="port"></select>
+  <label class="lab" for="i_port">Port Messung</label><select id="i_port" class="port"></select>
+  <label class="lab" for="r_port">Port Referenz</label><select id="r_port" class="port"></select>
   <label class="lab" for="i_fen">Zeitfenster</label><select id="i_fen" class="fen"></select>
   <label class="lab">Abtastung</label><select class="ivl"></select>
   <button class="pause">Pause</button>
+ </div>
+ <div class="bar">
   <span class="leg"><i id="i_legfarbe"></i><span id="i_legval">Abstand</span></span>
   <span class="leg" id="i_legsw"><i style="background:var(--ok);height:6px"></i>Schaltausgang</span>
   <span class="leg" id="i_legref"><i style="background:var(--acc);height:6px"></i>Referenz</span>
@@ -863,61 +869,14 @@ td.l,th.l{text-align:left}
  </div>
  <canvas id="i_c"></canvas>
  <small id="i_info"></small>
- <div><small id="i_imp"></small></div>
- <div id="i_refbox" style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px" hidden>
+ <div id="i_refbox" style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">
   <div class="bar"><b>Referenz</b> <span class="val" id="r_cur" style="color:var(--acc)">–</span>
    <span class="sub" id="r_raw"></span> <span class="sw" id="r_sw" hidden></span><span class="sp"></span><small id="r_hint"></small></div>
   <canvas id="i_c2"></canvas>
+  <div><small id="r_imp"></small></div>
  </div>
 </div>
-
-<div class="card" style="margin-top:10px">
- <h2>Abstandskalibrierung</h2>
- <div class="hint" id="i_kalakt"></div>
- <div class="ikal">
-  <div>
-   <div class="lab">Punkt aufnehmen</div>
-   <div class="hint">Messobjekt auf bekannten Abstand bringen (Fühlerlehre, Endmaß, Mikrometertisch), warten bis der Wert ruhig ist, Abstand eintragen. Gespeichert wird der Mittelwert des Rohwerts.</div>
-   <div class="row"><input id="i_mm" type="number" step="0.001" placeholder="mm"> mm
-    <select id="i_mit" title="Mittelungsdauer"><option value="1">Ø 1 s</option><option value="2" selected>Ø 2 s</option><option value="5">Ø 5 s</option></select></div>
-   <div class="row"><button class="pri" id="i_pauf">Punkt aufnehmen</button></div>
-   <div class="lab" style="margin-top:14px">Punkt von Hand</div>
-   <div class="row"><input id="i_mroh" type="number" step="any" placeholder="Rohwert"> → <input id="i_mmm" type="number" step="0.001" placeholder="mm"><button id="i_pman">Hinzufügen</button></div>
-   <div class="lab" style="margin-top:14px">Kennlinie</div>
-   <div class="row"><select id="i_modus" style="width:100%"><option value="stueckweise">Stückweise linear (durch alle Punkte)</option><option value="linear">Ausgleichsgerade (lineare Regression)</option></select></div>
-   <div class="lab" style="margin-top:14px">Nullpunkt</div>
-   <div class="hint">Aktuellen Abstand als 0 setzen, um Wege relativ dazu zu messen.</div>
-   <div class="row"><button id="i_tara">Auf 0 setzen</button><button id="i_taraweg">Aufheben</button></div>
-  </div>
-  <div>
-   <div class="lab">Kalibrierpunkte</div>
-   <table><thead><tr><th>#</th><th>Abstand mm</th><th id="i_throh">Rohwert</th><th title="Streuung des Rohwerts während der Aufnahme">σ</th><th title="Abweichung von der Ausgleichsgeraden">Abw. Gerade</th><th></th></tr></thead><tbody id="i_tab"></tbody></table>
-   <div class="row"><span class="sp"></span><button id="i_kreset">Alle Punkte löschen</button></div>
-  </div>
-  <div>
-   <div class="lab">Kennlinie Rohwert → Abstand</div>
-   <canvas id="i_kc"></canvas>
-  </div>
- </div>
- <div class="msg" id="i_kmsg"></div>
-</div>
-
-<div class="card" style="margin-top:10px">
- <h2>Prozessdaten dekodieren</h2>
- <div class="hint">Wie der Rohwert aus den Prozessdaten des Sensors gelesen wird. Die Werte stehen im Datenblatt bzw. in der IODD unter „ProcessDataIn“ (Bit-Offset gezählt ab dem niederwertigsten Bit, rechts). Blau = Wert, orange = Schaltbit.</div>
- <div class="row"><span class="lab">Prozessdaten</span> <code id="i_hex">–</code> <small id="i_hexinfo"></small></div>
- <div class="bits" id="i_bits"></div>
- <div class="dek">
-  <label><span class="lab">Startbit (Offset)</span><input id="i_bo" type="number" min="0" max="255" step="1"></label>
-  <label><span class="lab">Bitlänge</span><input id="i_bl" type="number" min="1" max="64" step="1"></label>
-  <label><span class="lab">Vorzeichen</span><select id="i_sg"><option value="0">ohne (unsigned)</option><option value="1">mit (signed)</option></select></label>
-  <label><span class="lab">Faktor</span><input id="i_fa" type="number" step="any"></label>
-  <label><span class="lab">Einheit Rohwert</span><input id="i_eh" type="text" maxlength="20" placeholder="digits"></label>
-  <label><span class="lab">Schaltbit</span><input id="i_sb" type="number" min="-1" max="255" step="1" title="-1 = kein Schaltbit"></label>
- </div>
- <div class="row"><button id="i_dsave">Übernehmen</button><small>Ändern von Startbit, Länge, Vorzeichen oder Faktor löscht die Kalibrierpunkte; gespeicherte Messwerte werden neu ausgewertet.</small></div>
- <div class="msg" id="i_dmsg"></div>
-</div>
+<div class="cols" id="i_cols"></div>
 </section>
 
 <!-- ======================= Verbindung ======================= -->
@@ -962,12 +921,12 @@ td.l,th.l{text-align:left}
 </main>
 <script>
 const $=id=>document.getElementById(id);
-const S={ind:{data:[],seit:0,gen:null},ref:{data:[],seit:0,gen:null}};
+const S={ind:{data:[],seit:0,gen:null}};
 let ansicht="ind",pause=false,intervall=1,ivlInit=false,timer=null,beendet=false,pollId=0,master="";
-let dek={bitoffset:0,bitlaenge:16,signed:false,faktor:1,einheit:"digits",schaltbit:-1}, ikal={modus:"stueckweise",punkte:[],tara:null}, iF=null, ihex="";
-let iK="ind";                           // Sensor der induktiven Ansicht: "ind" (Messung) oder "ref" (Referenz)
-// Referenzsensor, wie er unter dem Graph im Reiter Induktiv angezeigt wird (Dekodierung, Kalibrierung)
-let rdek={bitoffset:0,bitlaenge:16,signed:false,faktor:1,einheit:"digits",schaltbit:0}, rkal={modus:"stueckweise",punkte:[],tara:null}, rF=null;
+// Einstellungen der beiden induktiven Sensoren: ind = Messsensor (Praefix i_), ref = Referenzsensor (Praefix r_)
+const standardDek=sb=>({bitoffset:0,bitlaenge:16,signed:false,faktor:1,einheit:"digits",schaltbit:sb});
+const Z={ind:{kid:"ind",p:"i",dek:standardDek(-1),kal:{modus:"stueckweise",punkte:[],tara:null},F:null,hex:""},
+         ref:{kid:"ref",p:"r",dek:standardDek(0),kal:{modus:"stueckweise",punkte:[],tara:null},F:null,hex:""}};
 const dz=(v,d)=>{if(v==null||!isFinite(v))return "–";const s=v.toFixed(d).replace(".",",");return /^-0(,0*)?$/.test(s)?s.slice(1):s};
 const post=async(u,b)=>{const r=await fetch(u,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b||{})});return [r.ok,await r.json()]};
 function meld(id,txt,err){$(id).textContent=txt;$(id).style.color=err?"var(--err)":"var(--ok)"}
@@ -979,7 +938,8 @@ $("i_fen").value="60";
 for(const b of document.querySelectorAll(".pause"))b.onclick=()=>{pause=!pause;for(const x of document.querySelectorAll(".pause"))x.textContent=pause?"Weiter":"Pause";zeichne()};
 for(const s of document.querySelectorAll(".fen"))s.onchange=()=>zeichne();
 for(const s of document.querySelectorAll(".ivl"))s.onchange=async e=>{await post("/api/intervall",{intervall:+e.target.value});intervall=+e.target.value;poll()};
-$("i_port").onchange=async e=>{await post("/api/port",{k:iK,port:+e.target.value});poll()};
+$("i_port").onchange=async e=>{await post("/api/port",{k:"ind",port:+e.target.value});poll()};
+$("r_port").onchange=async e=>{await post("/api/port",{k:"ref",port:+e.target.value});poll()};
 $("i_csv").onclick=()=>location.href="/export.csv";
 addEventListener("resize",()=>zeichne());
 // Bestaetigung direkt im Knopf (confirm() ist in manchen eingebetteten Browsern blockiert)
@@ -992,11 +952,11 @@ function bestaetigen(btn,frage,aktion){
     btn.zurueck();await aktion();
   };
 }
-function leeren(k){const s=S[k];s.data.length=0;s.seit=0;
+function leeren(){const s=S.ind;s.data.length=0;s.seit=0;
   for(const id of["i_cur","i_min","i_max","i_span","i_sig","r_cur"])$(id).textContent="–";
-  $("i_imp").textContent="";$("i_sw").hidden=true;$("r_sw").hidden=true;$("r_raw").textContent="";
-  $("i_curraw").textContent="";zeichne()}
-bestaetigen($("i_reset"),"Wirklich löschen?",async()=>{await post("/api/reset",{k:iK});poll()});
+  for(const id of["i_curraw","r_raw","r_imp"])$(id).textContent="";
+  $("i_sw").hidden=true;$("r_sw").hidden=true;zeichne()}
+bestaetigen($("i_reset"),"Wirklich löschen?",async()=>{await post("/api/reset");poll()});
 bestaetigen($("quit"),"Wirklich beenden?",async()=>{
   try{await post("/api/beenden")}catch(e){}
   beendet=true;clearTimeout(timer);
@@ -1004,12 +964,9 @@ bestaetigen($("quit"),"Wirklich beenden?",async()=>{
     '<div class="hint">Das Programm wurde geschlossen. Dieses Fenster kann zu. Neu starten mit dem Starter (<b>Start_Linux.sh</b>, <b>Start_Windows.bat</b>, <b>IO-Link-Monitor.exe</b> oder <b>Start_macOS.command</b>).</div></div>';
 });
 function zeige(){
-  ansicht={"#ref":"ref","#verb":"verb"}[location.hash]||"ind";
-  const teil=ansicht==="ref"?"ind":ansicht;
-  for(const v of["ind","verb"])$("v_"+v).hidden=teil!==v;
-  for(const v of["ind","ref","verb"])$("tab_"+v).className=ansicht===v?"on":"";
-  if(teil==="ind"&&iK!==ansicht){iWechsel(ansicht);zeichne()}
-  document.title={ind:"Induktiv",ref:"Referenz",verb:"Verbindung"}[ansicht]+" – IO-Link Monitor";
+  ansicht=location.hash==="#verb"?"verb":"ind";
+  for(const v of["ind","verb"]){$("v_"+v).hidden=ansicht!==v;$("tab_"+v).className=ansicht===v?"on":""}
+  document.title=(ansicht==="verb"?"Verbindung":"Induktiv")+" – IO-Link Monitor";
   poll();
 }
 addEventListener("hashchange",zeige);
@@ -1029,75 +986,126 @@ function geradeFit(k){ // fuer die Spalte "Abw. Gerade" (Linearitaet)
   const p=k.punkte||[];if(p.length<3)return null;const n=p.length,mx=p.reduce((a,q)=>a+q.roh,0)/n,my=p.reduce((a,q)=>a+q.mm,0)/n;
   const sxx=p.reduce((s,q)=>s+(q.roh-mx)**2,0);if(!sxx)return null;const a=p.reduce((s,q)=>s+(q.roh-mx)*(q.mm-my),0)/sxx;return r=>a*(r-mx)+my;
 }
-const tara=()=>ikal.tara==null?0:ikal.tara;
-const IV=r=>iF?iF(r)-tara():r;                         // angezeigter Wert
-const iEinheit=()=>iF?"mm":(dek.einheit||"");
+const zTara=z=>z.kal.tara==null?0:z.kal.tara;
+const zWert=(z,r)=>z.F?z.F(r)-zTara(z):r;                         // angezeigter Wert (mm, relativ zum Nullpunkt) bzw. Rohwert
 const rohDezF=f=>{f=Math.abs(f);return f>=1?0:Math.min(6,Math.ceil(-Math.log10(f)))};
-const rohDez=()=>rohDezF(dek.faktor);
-const iFmt=(v,diff)=>v==null||!isFinite(v)?"–":dz(v,iF?(diff?4:3):rohDez())+" "+iEinheit();
+const zRoh=z=>rohDezF(z.dek.faktor);
+const zFmt=(z,v,diff)=>v==null||!isFinite(v)?"–":dz(v,z.F?(diff?4:3):zRoh(z))+" "+(z.F?"mm":(z.dek.einheit||""));
 
-function zeigeDekoder(d){$("i_bo").value=d.bitoffset;$("i_bl").value=d.bitlaenge;$("i_sg").value=d.signed?"1":"0";$("i_fa").value=d.faktor;$("i_eh").value=d.einheit;$("i_sb").value=d.schaltbit}
-function zeigeBits(){
-  $("i_hex").textContent=ihex||"–";
-  if(!ihex){$("i_bits").innerHTML="";$("i_hexinfo").textContent="";return}
-  const n=ihex.length*4;let v=BigInt("0x"+ihex),h="";
-  const bo=+$("i_bo").value,bl=+$("i_bl").value,sb=+$("i_sb").value;
+// Spalte mit Kalibrierung und Dekodierung eines Sensors; alle Element-IDs beginnen mit dem Praefix des Sensors (i_ bzw. r_)
+function spaltenHtml(z,titel,hinweis){const p=z.p;return `
+<div class="col ${z.kid}">
+ <h2 class="coltitle">${titel}</h2>
+ <div class="hint colhint">${hinweis}</div>
+ <div class="card">
+  <h2>Abstandskalibrierung</h2>
+  <div class="hint" id="${p}_kalakt"></div>
+  <div class="ikal">
+   <div>
+    <div class="lab">Punkt aufnehmen</div>
+    <div class="hint">Messobjekt auf bekannten Abstand bringen (Fühlerlehre, Endmaß, Mikrometertisch), warten bis der Wert ruhig ist, Abstand eintragen. Gespeichert wird der Mittelwert des Rohwerts.</div>
+    <div class="row"><input id="${p}_mm" type="number" step="0.001" placeholder="mm"> mm
+     <select id="${p}_mit" title="Mittelungsdauer"><option value="1">Ø 1 s</option><option value="2" selected>Ø 2 s</option><option value="5">Ø 5 s</option></select></div>
+    <div class="row"><button class="pri" id="${p}_pauf">Punkt aufnehmen</button></div>
+    <div class="lab" style="margin-top:14px">Punkt von Hand</div>
+    <div class="row"><input id="${p}_mroh" type="number" step="any" placeholder="Rohwert"> → <input id="${p}_mmm" type="number" step="0.001" placeholder="mm"><button id="${p}_pman">Hinzufügen</button></div>
+    <div class="lab" style="margin-top:14px">Kennlinie</div>
+    <div class="row"><select id="${p}_modus" style="width:100%"><option value="stueckweise">Stückweise linear (durch alle Punkte)</option><option value="linear">Ausgleichsgerade (lineare Regression)</option></select></div>
+    <div class="lab" style="margin-top:14px">Nullpunkt</div>
+    <div class="hint">Aktuellen Abstand als 0 setzen, um Wege relativ dazu zu messen.</div>
+    <div class="row"><button id="${p}_tara">Auf 0 setzen</button><button id="${p}_taraweg">Aufheben</button></div>
+   </div>
+   <div>
+    <div class="lab">Kalibrierpunkte</div>
+    <table><thead><tr><th>#</th><th>Abstand mm</th><th id="${p}_throh">Rohwert</th><th title="Streuung des Rohwerts während der Aufnahme">σ</th><th title="Abweichung von der Ausgleichsgeraden">Abw. Gerade</th><th></th></tr></thead><tbody id="${p}_tab"></tbody></table>
+    <div class="row"><span class="sp"></span><button id="${p}_kreset">Alle Punkte löschen</button></div>
+   </div>
+   <div>
+    <div class="lab">Kennlinie Rohwert → Abstand</div>
+    <canvas id="${p}_kc"></canvas>
+   </div>
+  </div>
+  <div class="msg" id="${p}_kmsg"></div>
+ </div>
+ <div class="card">
+  <h2>Prozessdaten dekodieren</h2>
+  <div class="hint">Wie der Rohwert aus den Prozessdaten des Sensors gelesen wird. Die Werte stehen im Datenblatt bzw. in der IODD unter „ProcessDataIn“ (Bit-Offset gezählt ab dem niederwertigsten Bit, rechts). Blau = Wert, orange = Schaltbit.</div>
+  <div class="row"><span class="lab">Prozessdaten</span> <code id="${p}_hex">–</code> <small id="${p}_hexinfo"></small></div>
+  <div class="bits" id="${p}_bits"></div>
+  <div class="dek">
+   <label><span class="lab">Startbit (Offset)</span><input id="${p}_bo" type="number" min="0" max="255" step="1"></label>
+   <label><span class="lab">Bitlänge</span><input id="${p}_bl" type="number" min="1" max="64" step="1"></label>
+   <label><span class="lab">Vorzeichen</span><select id="${p}_sg"><option value="0">ohne (unsigned)</option><option value="1">mit (signed)</option></select></label>
+   <label><span class="lab">Faktor</span><input id="${p}_fa" type="number" step="any"></label>
+   <label><span class="lab">Einheit Rohwert</span><input id="${p}_eh" type="text" maxlength="20" placeholder="digits"></label>
+   <label><span class="lab">Schaltbit</span><input id="${p}_sb" type="number" min="-1" max="255" step="1" title="-1 = kein Schaltbit"></label>
+  </div>
+  <div class="row"><button id="${p}_dsave">Übernehmen</button><small>Ändern von Startbit, Länge, Vorzeichen oder Faktor löscht die Kalibrierpunkte; gespeicherte Messwerte werden neu ausgewertet.</small></div>
+  <div class="msg" id="${p}_dmsg"></div>
+ </div>
+</div>`}
+$("i_cols").innerHTML=spaltenHtml(Z.ind,"Messsensor","Sensor am Messobjekt (z. B. Zahnrad): sein Abstand wird gemessen und ausgewertet.")+
+  spaltenHtml(Z.ref,"Referenzsensor (Index)","Optionaler zweiter Sensor, der eine Marke sieht (z. B. einmal pro Umdrehung an der Maschinenachse). Eigene Dekodierung und Kalibrierung. Beide Sensoren werden in derselben Anfrage gelesen und stehen mit gleichem Zeitstempel in einer CSV (Referenz-Spalten mit <code>ref_</code>).");
+
+function zeigeDekoder(z,d){const p=z.p;$(p+"_bo").value=d.bitoffset;$(p+"_bl").value=d.bitlaenge;$(p+"_sg").value=d.signed?"1":"0";$(p+"_fa").value=d.faktor;$(p+"_eh").value=d.einheit;$(p+"_sb").value=d.schaltbit}
+function zeigeBits(z){
+  const p=z.p;$(p+"_hex").textContent=z.hex||"–";
+  if(!z.hex){$(p+"_bits").innerHTML="";$(p+"_hexinfo").textContent="";return}
+  const n=z.hex.length*4;let v=BigInt("0x"+z.hex),h="";
+  const bo=+$(p+"_bo").value,bl=+$(p+"_bl").value,sb=+$(p+"_sb").value;
   for(let b=n-1;b>=0;b--){const bit=(v>>BigInt(b))&1n;const c=b===sb?"w":(b>=bo&&b<bo+bl?"s":"");
     h+=`<span class="${c}" title="Bit ${b}">${bit}</span>`;if(b%8===0&&b)h+="<b></b>"}
-  $("i_bits").innerHTML=h;$("i_hexinfo").textContent=`${n/8} Byte = ${n} Bit (links Bit ${n-1}, rechts Bit 0)`;
+  $(p+"_bits").innerHTML=h;$(p+"_hexinfo").textContent=`${n/8} Byte = ${n} Bit (links Bit ${n-1}, rechts Bit 0)`;
 }
-for(const id of["i_bo","i_bl","i_sb"])$(id).oninput=zeigeBits;
-async function dekSpeichern(){
-  const d={k:iK,bitoffset:+$("i_bo").value,bitlaenge:+$("i_bl").value,signed:$("i_sg").value==="1",faktor:+$("i_fa").value,einheit:$("i_eh").value,schaltbit:$("i_sb").value===""?-1:+$("i_sb").value};
-  const [ok,r]=await post("/api/ind/dekoder",d);
-  ok?meld("i_dmsg",r.kal_geloescht?"Übernommen. Kalibrierpunkte wurden gelöscht (Rohwert hat sich geändert).":"Übernommen."):meld("i_dmsg",r.fehler,true);poll();
-}
-function dsaveZurueck(){const b=$("i_dsave");clearTimeout(b._t);delete b.dataset.armed;b.textContent="Übernehmen";b.style.color=""}
-$("i_dsave").onclick=()=>{
-  const andersWert=+$("i_bo").value!==dek.bitoffset||+$("i_bl").value!==dek.bitlaenge||($("i_sg").value==="1")!==dek.signed||+$("i_fa").value!==dek.faktor;
-  if(andersWert&&ikal.punkte.length){ // Kalibrierung ginge verloren -> zweiter Klick noetig
-    const b=$("i_dsave");if(!b.dataset.armed){b.dataset.armed=1;b.textContent="Kalibrierung geht verloren – nochmal klicken";b.style.color="var(--err)";
-      b._t=setTimeout(dsaveZurueck,5000);return}
-  }
-  dsaveZurueck();dekSpeichern();
-};
-async function ikAktion(u,b,ok_msg){const [ok,r]=await post(u,Object.assign({k:iK},b||{}));ok?meld("i_kmsg",ok_msg):meld("i_kmsg",r.fehler,true);poll()}
-$("i_pauf").onclick=()=>{const v=$("i_mm").value;if(v===""){meld("i_kmsg","Bitte Abstand in mm eintragen.",true);return}
-  ikAktion("/api/ind/kal/punkt",{mm:+v,mittel_s:+$("i_mit").value},`Punkt bei ${dz(+v,3)} mm aufgenommen.`)};
-$("i_pman").onclick=()=>{if($("i_mroh").value===""||$("i_mmm").value===""){meld("i_kmsg","Rohwert und Abstand eintragen.",true);return}
-  ikAktion("/api/ind/kal/punkt_manuell",{roh:+$("i_mroh").value,mm:+$("i_mmm").value},"Punkt hinzugefügt.")};
-$("i_modus").onchange=e=>ikAktion("/api/ind/kal/modus",{modus:e.target.value},"Kennlinie umgestellt.");
-$("i_tara").onclick=()=>ikAktion("/api/ind/tara",{setzen:true},"Nullpunkt gesetzt – Anzeige ist jetzt relativ.");
-$("i_taraweg").onclick=()=>ikAktion("/api/ind/tara",{setzen:false},"Nullpunkt aufgehoben – Anzeige wieder absolut.");
-bestaetigen($("i_kreset"),"Wirklich alle löschen?",()=>ikAktion("/api/ind/kal/reset",{},"Alle Kalibrierpunkte gelöscht."));
-
-function zeigeIkal(){
-  iF=kalFunktion(ikal);$("i_modus").value=ikal.modus;
-  const e=dek.einheit||"digits",gf=geradeFit(ikal);$("i_throh").textContent="Rohwert ("+e+")";
-  const tb=$("i_tab");tb.innerHTML="";
-  (ikal.punkte||[]).forEach((p,i)=>{const tr=document.createElement("tr");
-    tr.innerHTML=`<td>${i+1}</td><td>${dz(p.mm,3)}</td><td>${dz(p.roh,rohDez()+1)}</td><td>${p.sigma==null?'<span title="von Hand eingetragen">Hand</span>':dz(p.sigma,rohDez()+1)}</td><td>${gf?dz(p.mm-gf(p.roh),4):"–"}</td><td><button title="Punkt löschen">×</button></td>`;
-    bestaetigen(tr.querySelector("button"),"löschen?",()=>ikAktion("/api/ind/kal/loeschen",{index:i},`Punkt ${i+1} gelöscht.`));tb.appendChild(tr)});
-  if(!ikal.punkte.length)tb.innerHTML='<tr><td colspan="6" style="text-align:center;color:var(--mut)">noch keine Punkte</td></tr>';
-  const n=ikal.punkte.length;
-  $("i_kalakt").textContent=iF?`Aktiv: ${ikal.modus==="linear"?"Ausgleichsgerade":"stückweise linear"} aus ${n} Punkten`+
-    (ikal.tara!=null?` · Nullpunkt bei ${dz(ikal.tara,4)} mm (Anzeige relativ)`:"")+(ikal.geaendert?" – gespeichert "+ikal.geaendert.replace("T"," "):"")
+function zeigeKal(z){
+  const p=z.p,kal=z.kal;
+  z.F=kalFunktion(kal);$(p+"_modus").value=kal.modus;
+  const e=z.dek.einheit||"digits",gf=geradeFit(kal);$(p+"_throh").textContent="Rohwert ("+e+")";
+  const tb=$(p+"_tab");tb.innerHTML="";
+  (kal.punkte||[]).forEach((pt,i)=>{const tr=document.createElement("tr");
+    tr.innerHTML=`<td>${i+1}</td><td>${dz(pt.mm,3)}</td><td>${dz(pt.roh,zRoh(z)+1)}</td><td>${pt.sigma==null?'<span title="von Hand eingetragen">Hand</span>':dz(pt.sigma,zRoh(z)+1)}</td><td>${gf?dz(pt.mm-gf(pt.roh),4):"–"}</td><td><button title="Punkt löschen">×</button></td>`;
+    bestaetigen(tr.querySelector("button"),"löschen?",()=>z.aktion("/api/ind/kal/loeschen",{index:i},`Punkt ${i+1} gelöscht.`));tb.appendChild(tr)});
+  if(!kal.punkte.length)tb.innerHTML='<tr><td colspan="6" style="text-align:center;color:var(--mut)">noch keine Punkte</td></tr>';
+  const n=kal.punkte.length;
+  $(p+"_kalakt").textContent=z.F?`Aktiv: ${kal.modus==="linear"?"Ausgleichsgerade":"stückweise linear"} aus ${n} Punkten`+
+    (kal.tara!=null?` · Nullpunkt bei ${dz(kal.tara,4)} mm (Anzeige relativ)`:"")+(kal.geaendert?" – gespeichert "+kal.geaendert.replace("T"," "):"")
     :n?"Noch nicht aktiv – mindestens 2 Punkte mit verschiedenem Rohwert nötig.":"Keine Kalibrierung – angezeigt wird der Rohwert. Mindestens 2 Punkte aufnehmen, besser 5–10 über den Messbereich.";
-  $("i_kalflag").textContent=iF?(ikal.tara!=null?"· relativ":"· kalibriert"):"";
-  $("i_curlab").textContent=iF?"Abstand":"Rohwert";$("i_legval").textContent=iF?"Abstand":"Rohwert";
+  if(z.kid==="ind"){
+    $("i_kalflag").textContent=z.F?(kal.tara!=null?"· relativ":"· kalibriert"):"";
+    $("i_curlab").textContent=z.F?"Abstand":"Rohwert";$("i_legval").textContent=z.F?"Abstand":"Rohwert";
+  }
 }
+// Bedienelemente einer Spalte; alle Befehle gehen mit k=ind bzw. k=ref an den Monitor
+function binde(z){
+  const p=z.p,e=id=>$(p+"_"+id);
+  for(const id of["bo","bl","sb"])e(id).oninput=()=>zeigeBits(z);
+  const dsaveZurueck=()=>{const b=e("dsave");clearTimeout(b._t);delete b.dataset.armed;b.textContent="Übernehmen";b.style.color=""};
+  async function dekSpeichern(){
+    const d={k:z.kid,bitoffset:+e("bo").value,bitlaenge:+e("bl").value,signed:e("sg").value==="1",faktor:+e("fa").value,einheit:e("eh").value,schaltbit:e("sb").value===""?-1:+e("sb").value};
+    const [ok,r]=await post("/api/ind/dekoder",d);
+    ok?meld(p+"_dmsg",r.kal_geloescht?"Übernommen. Kalibrierpunkte wurden gelöscht (Rohwert hat sich geändert).":"Übernommen."):meld(p+"_dmsg",r.fehler,true);poll();
+  }
+  e("dsave").onclick=()=>{
+    const d=z.dek,andersWert=+e("bo").value!==d.bitoffset||+e("bl").value!==d.bitlaenge||(e("sg").value==="1")!==d.signed||+e("fa").value!==d.faktor;
+    if(andersWert&&z.kal.punkte.length){ // Kalibrierung ginge verloren -> zweiter Klick noetig
+      const b=e("dsave");if(!b.dataset.armed){b.dataset.armed=1;b.textContent="Kalibrierung geht verloren – nochmal klicken";b.style.color="var(--err)";
+        b._t=setTimeout(dsaveZurueck,5000);return}
+    }
+    dsaveZurueck();dekSpeichern();
+  };
+  z.aktion=async(u,b,okMsg)=>{const [ok,r]=await post(u,Object.assign({k:z.kid},b||{}));ok?meld(p+"_kmsg",okMsg):meld(p+"_kmsg",r.fehler,true);poll()};
+  e("pauf").onclick=()=>{const v=e("mm").value;if(v===""){meld(p+"_kmsg","Bitte Abstand in mm eintragen.",true);return}
+    z.aktion("/api/ind/kal/punkt",{mm:+v,mittel_s:+e("mit").value},`Punkt bei ${dz(+v,3)} mm aufgenommen.`)};
+  e("pman").onclick=()=>{if(e("mroh").value===""||e("mmm").value===""){meld(p+"_kmsg","Rohwert und Abstand eintragen.",true);return}
+    z.aktion("/api/ind/kal/punkt_manuell",{roh:+e("mroh").value,mm:+e("mmm").value},"Punkt hinzugefügt.")};
+  e("modus").onchange=ev=>z.aktion("/api/ind/kal/modus",{modus:ev.target.value},"Kennlinie umgestellt.");
+  e("tara").onclick=()=>z.aktion("/api/ind/tara",{setzen:true},"Nullpunkt gesetzt – Anzeige ist jetzt relativ.");
+  e("taraweg").onclick=()=>z.aktion("/api/ind/tara",{setzen:false},"Nullpunkt aufgehoben – Anzeige wieder absolut.");
+  bestaetigen(e("kreset"),"Wirklich alle löschen?",()=>z.aktion("/api/ind/kal/reset",{},"Alle Kalibrierpunkte gelöscht."));
+  zeigeDekoder(z,z.dek);zeigeBits(z);zeigeKal(z);
+}
+binde(Z.ind);binde(Z.ref);
 
-// ---------- Wechsel zwischen Mess- und Referenzsensor
-function iWechsel(k){
-  iK=k;const ref=k==="ref";
-  const c=S[k].cfg||{dekoder:{bitoffset:0,bitlaenge:16,signed:false,faktor:1,einheit:"digits",schaltbit:ref?0:-1},kal:{modus:"stueckweise",punkte:[],tara:null}};
-  $("v_ind").classList.toggle("ref",ref);$("i_refhint").hidden=!ref;
-  for(const id of["i_cur","i_min","i_max","i_span","i_sig"])$(id).textContent="–";
-  for(const id of["i_curraw","i_info","i_imp","i_kmsg","i_dmsg"])$(id).textContent="";
-  for(const id of["i_mm","i_mroh","i_mmm"])$(id).value="";
-  $("i_sw").hidden=true;$("i_reset").zurueck();$("i_kreset").zurueck();dsaveZurueck(); // keine offene Bestaetigung mitnehmen
-  dek=c.dekoder;ikal=c.kal;ihex="";zeigeDekoder(dek);zeigeBits();zeigeIkal();
-}
 // Impulse (Wechsel AUS -> EIN) in Spalte sp im Zeitfenster: Anzahl, Periode (Median), kuerzeste vollstaendige Marke
 function impulse(pts,sp){
   const gap=Math.max(5,intervall*5),start=[];let kurz=Infinity,n=0,prev=null;
@@ -1109,41 +1117,41 @@ function impulse(pts,sp){
   const d=start.slice(1).map((t,i)=>t-start[i]).sort((a,b)=>a-b),m=d.length>>1;
   return {anzahl:start.length,periode:d.length?(d.length%2?d[m]:(d[m-1]+d[m])/2):null,kurz:isFinite(kurz)?kurz:null};
 }
-function zeigeImpulse(pts){ // Referenzansicht: eigenes Schaltbit; Messansicht: Signal der Referenz
-  const eigen=iK==="ref",sp=eigen?2:3,r=S.ind.ref;let text="",warn=false;
-  if(!eigen&&r&&!r.port)text="Referenzsensor aus – Port im Tab „Referenz“ wählen.";
-  else if(!eigen&&r&&!r.ok){text="Referenz: "+r.fehler;warn=true}
-  else if(eigen&&dek.schaltbit<0)text="Kein Schaltbit eingestellt – ohne Schaltbit keine Impulsauswertung.";
-  else if(pts.some(p=>p[sp]!=null)){const i=impulse(pts,sp);warn=i.kurz===1;
-    text=`${eigen?"Im":"Referenz im"} Zeitfenster: ${i.anzahl} Impulse`+(i.periode?` · Periode (Median) ${dz(i.periode,2)} s = ${dz(60/i.periode,1)} U/min bei einer Marke`:"")+
+function zeigeImpulse(pts){ // Impulse des Referenz-Schaltbits (Spalte 3 der Zeilen) im Zeitfenster
+  const r=S.ind.ref;let text="",warn=false;
+  if(r&&r.port&&!r.ok)text="";                                      // Fehler steht schon in r_hint
+  else if(Z.ref.dek.schaltbit<0)text="Kein Schaltbit eingestellt – ohne Schaltbit keine Impulsauswertung.";
+  else if(pts.some(p=>p[3]!=null)){const i=impulse(pts,3);warn=i.kurz===1;
+    text=`Im Zeitfenster: ${i.anzahl} Impulse`+(i.periode?` · Periode (Median) ${dz(i.periode,2)} s = ${dz(60/i.periode,1)} U/min bei einer Marke`:"")+
       (i.kurz?` · kürzeste Marke ${i.kurz} Messwert${i.kurz>1?"e":""}`:"")+(warn?" – zu kurz sichtbar, Impulse können fehlen (Marke breiter oder Drehzahl kleiner)":"")}
-  $("i_imp").textContent=text;$("i_imp").className=warn?"warn":"";
+  $("r_imp").textContent=text;$("r_imp").className=warn?"warn":"";
 }
 
 // ---------- Datenabruf
 async function poll(){
   clearTimeout(timer);if(beendet)return;
-  const id=++pollId,k=ansicht,s=S[k];
-  if(k==="verb")return pollVerb(id);
+  const id=++pollId,s=S.ind;
+  if(ansicht==="verb")return pollVerb(id);
   try{
-    const r=await (await fetch(`/api/daten?k=${k}&seit=${s.seit}`)).json();
+    const r=await (await fetch(`/api/daten?k=ind&seit=${s.seit}`)).json();
     if(id!==pollId)return; // ueberholt (Ansicht gewechselt o. ae.)
     intervall=r.intervall;master=r.master;
     if(!ivlInit){for(const x of document.querySelectorAll(".ivl"))x.innerHTML=r.intervalle.map(v=>`<option value="${v}">${v<1?Math.round(1/v)+" Hz ("+Math.round(v*1000)+" ms)":v+" s"}</option>`).join("");ivlInit=true}
     for(const x of document.querySelectorAll(".ivl"))if(document.activeElement!==x)x.value=String(r.intervall);
-    const pe=$("i_port");if(document.activeElement!==pe)pe.value=String(r.status.port);
+    for(const [sel,port] of [["i_port",r.status.port],["r_port",r.ref.port]]){const pe=$(sel);if(document.activeElement!==pe)pe.value=String(port)}
     const cj=JSON.stringify(r.cfg);
-    if(cj!==s.cfgJson){s.cfgJson=cj;s.cfg=r.cfg;
-      if(JSON.stringify(r.cfg.dekoder)!==JSON.stringify(dek)){dek=r.cfg.dekoder;zeigeDekoder(dek)}ikal=r.cfg.kal;zeigeIkal();
-      if(r.cfg.ref){rdek=r.cfg.ref.dekoder;rkal=r.cfg.ref.kal;rF=kalFunktion(rkal)}}
-    if(s.gen!==null&&r.gen!==s.gen){s.gen=r.gen;leeren(k);timer=setTimeout(poll,0);return} // geloescht/neu dekodiert (auch aus anderem Tab)
+    if(cj!==s.cfgJson){s.cfgJson=cj;
+      for(const [kid,c] of [["ind",r.cfg],["ref",r.cfg.ref]]){const z=Z[kid];
+        if(JSON.stringify(c.dekoder)!==JSON.stringify(z.dek)){z.dek=c.dekoder;zeigeDekoder(z,z.dek)}
+        z.kal=c.kal;zeigeKal(z)}}
+    if(s.gen!==null&&r.gen!==s.gen){s.gen=r.gen;leeren();timer=setTimeout(poll,0);return} // geloescht/neu dekodiert
     s.gen=r.gen;
     for(const p of r.neu){s.data.push(p);s.seit=p[0]}
     if(s.data.length>1e6)s.data.splice(0,s.data.length-1e6);
-    const st=r.status;
-    if(st.hex!==ihex){ihex=st.hex;zeigeBits()}
-    if(k==="ind")s.ref=r.ref;
-    $("sline").textContent=st.port?`${st.sensor||"Sensor"} · Port ${st.port} @ ${r.master}`+(st.fehlversuche?` · ${st.fehlversuche} Fehlversuche`:""):"Port aus – oben einen Port wählen";
+    const st=r.status;s.ref=r.ref;
+    for(const [z,hex] of [[Z.ind,st.hex],[Z.ref,r.ref.hex]])if(hex!==z.hex){z.hex=hex;zeigeBits(z)}
+    $("sline").textContent=(st.port?`${st.sensor||"Sensor"} · Port ${st.port} @ ${r.master}`+(st.fehlversuche?` · ${st.fehlversuche} Fehlversuche`:""):"Messsensor aus – oben einen Port wählen")+
+      (r.ref.port?` · Referenz: ${r.ref.sensor||"Sensor"} Port ${r.ref.port}`:"");
     const ok=r.master_ok&&st.ok;
     $("dot").style.background=ok?"var(--ok)":"var(--err)";
     $("stxt").textContent=!r.master_ok?"Master getrennt":st.ok?`verbunden · ${dz(r.rate_ist,1)} Werte/s`:"Fehler: "+st.fehler;
@@ -1202,52 +1210,51 @@ function zeitgraph(cv,pts,linien,o){
   const l=linien[linien.length-1],p=pts[pts.length-1];g.fillStyle=l.farbe;g.beginPath();g.arc(X(p[0]),Y(l.fn(p)),4,0,7);g.fill();
 }
 
-function zeichne(){if(ansicht==="ind"||ansicht==="ref")zeichneInd()}
+function zeichne(){if(ansicht==="ind")zeichneInd()}
 function zeichneInd(){
-  const data=S[iK].data,pts=sichtbar(data,+$("i_fen").value),hatSw=dek.schaltbit>=0;
-  if(data.length){const [,r,sw]=data[data.length-1];$("i_cur").textContent=iFmt(IV(r));
-    const aus=iF&&(r<Math.min(iF.lo,iF.hi)||r>Math.max(iF.lo,iF.hi));
-    $("i_curraw").innerHTML=(iF?"Rohwert "+dz(r,rohDez())+" "+(dek.einheit||""):"")+(aus?' <span class="warn">· außerhalb des kalibrierten Bereichs</span>':"");
+  const z=Z.ind,data=S.ind.data,pts=sichtbar(data,+$("i_fen").value),hatSw=z.dek.schaltbit>=0;
+  if(data.length){const [,r,sw]=data[data.length-1];$("i_cur").textContent=zFmt(z,zWert(z,r));
+    const aus=z.F&&(r<Math.min(z.F.lo,z.F.hi)||r>Math.max(z.F.lo,z.F.hi));
+    $("i_curraw").innerHTML=(z.F?"Rohwert "+dz(r,zRoh(z))+" "+(z.dek.einheit||""):"")+(aus?' <span class="warn">· außerhalb des kalibrierten Bereichs</span>':"");
     $("i_sw").hidden=!hatSw||sw==null;$("i_sw").textContent="Schaltausgang "+(sw?"EIN":"AUS");$("i_sw").className="sw"+(sw?" an":"")}
-  let mn=Infinity,mx=-Infinity,sum=0,sq=0;for(const p of pts){const v=IV(p[1]);if(v<mn)mn=v;if(v>mx)mx=v;sum+=v;sq+=v*v}
-  if(pts.length){const n=pts.length,m=sum/n;$("i_min").textContent=iFmt(mn);$("i_max").textContent=iFmt(mx);$("i_span").textContent=iFmt(mx-mn,1);
-    $("i_sig").textContent=n>1?iFmt(Math.sqrt(Math.max(0,(sq-n*m*m)/(n-1))),1):"–"}
+  let mn=Infinity,mx=-Infinity,sum=0,sq=0;for(const p of pts){const v=zWert(z,p[1]);if(v<mn)mn=v;if(v>mx)mx=v;sum+=v;sq+=v*v}
+  if(pts.length){const n=pts.length,m=sum/n;$("i_min").textContent=zFmt(z,mn);$("i_max").textContent=zFmt(z,mx);$("i_span").textContent=zFmt(z,mx-mn,1);
+    $("i_sig").textContent=n>1?zFmt(z,Math.sqrt(Math.max(0,(sq-n*m*m)/(n-1))),1):"–"}
   $("i_info").textContent=data.length.toLocaleString("de-DE")+" Messwerte gesamt, "+pts.length.toLocaleString("de-DE")+" im Fenster";
   $("i_legsw").style.display=hatSw?"":"none";
   const hatRef=pts.some(p=>p[3]!=null),baender=[];$("i_legref").style.display=hatRef?"":"none";
   if(hatSw)baender.push({fn:p=>p[2],farbe:farbe("--ok")});
   if(hatRef)baender.push({fn:p=>p[3],farbe:farbe("--acc"),oben:true});
-  zeigeImpulse(pts);
-  zeitgraph($("i_c"),pts,[{fn:p=>IV(p[1]),farbe:farbe(iK==="ref"?"--acc":"--acc2"),breite:2}],
-    {fen:+$("i_fen").value,achse:iF?" mm":"",minSpan:iF?0.01:Math.abs(dek.faktor)*4||1,baender});
+  zeitgraph($("i_c"),pts,[{fn:p=>zWert(z,p[1]),farbe:farbe("--acc2"),breite:2}],
+    {fen:+$("i_fen").value,achse:z.F?" mm":"",minSpan:z.F?0.01:Math.abs(z.dek.faktor)*4||1,baender});
+  let lr=null;for(let i=data.length-1;i>=0;i--)if(data[i][4]!=null){lr=data[i][4];break}
   zeichneRef(data,pts);
-  zeichneKennlinie(data.length?data[data.length-1][1]:null);
+  zeichneKennlinie(Z.ind,data.length?data[data.length-1][1]:null);
+  zeichneKennlinie(Z.ref,lr);
 }
-// Messwert des Referenzsensors unter dem Graph (nur im Reiter Induktiv; Zeilen [ts, wert, schaltbit, ref_schaltbit, ref_wert])
-const rTara=()=>rkal.tara==null?0:rkal.tara;
-const RV=r=>rF?rF(r)-rTara():r;
-const rFmt=(v,diff)=>v==null||!isFinite(v)?"–":dz(v,rF?(diff?4:3):rohDezF(rdek.faktor))+" "+(rF?"mm":(rdek.einheit||""));
+// Messwert des Referenzsensors unter dem Graph (Zeilen [ts, wert, schaltbit, ref_schaltbit, ref_wert])
 function zeichneRef(data,pts){
-  const st=S.ind.ref,box=$("i_refbox"),an=iK==="ind"&&st;
-  box.hidden=!an;if(!an)return;
+  const z=Z.ref,st=S.ind.ref;
+  if(!st)return;
   const hatPort=!!st.port,cv=$("i_c2");cv.style.display=hatPort?"":"none";
-  $("r_hint").textContent=!hatPort?"Referenzsensor aus – Port im Tab „Referenz“ wählen.":!st.ok?"Referenz: "+st.fehler:"";
+  $("r_hint").textContent=!hatPort?"Referenzsensor aus – oben bei „Port Referenz“ einen Port wählen.":!st.ok?"Referenz: "+st.fehler:"";
   $("r_hint").className=hatPort&&!st.ok?"warn":"";
-  if(!hatPort){$("r_cur").textContent="–";$("r_raw").textContent="";$("r_sw").hidden=true;return}
+  if(!hatPort){$("r_cur").textContent="–";$("r_raw").textContent="";$("r_sw").hidden=true;$("r_imp").textContent="";return}
   let last=null;for(let i=data.length-1;i>=0;i--)if(data[i][4]!=null){last=data[i];break}
-  $("r_cur").textContent=last?rFmt(RV(last[4])):"–";
-  $("r_raw").textContent=last&&rF?"Rohwert "+dz(last[4],rohDezF(rdek.faktor))+" "+(rdek.einheit||""):"";
-  const sw=last?last[3]:null,hatSw=rdek.schaltbit>=0&&sw!=null;
+  $("r_cur").textContent=last?zFmt(z,zWert(z,last[4])):"–";
+  $("r_raw").textContent=last&&z.F?"Rohwert "+dz(last[4],zRoh(z))+" "+(z.dek.einheit||""):"";
+  const sw=last?last[3]:null,hatSw=z.dek.schaltbit>=0&&sw!=null;
   $("r_sw").hidden=!hatSw;$("r_sw").textContent="Schaltausgang "+(sw?"EIN":"AUS");$("r_sw").className="sw"+(sw?" an":"");
   const rp=pts.filter(p=>p[4]!=null);
-  zeitgraph(cv,rp,[{fn:p=>RV(p[4]),farbe:farbe("--acc"),breite:2}],
-    {fen:+$("i_fen").value,achse:rF?" mm":"",minSpan:rF?0.01:Math.abs(rdek.faktor)*4||1,
-     baender:rdek.schaltbit>=0?[{fn:p=>p[3],farbe:farbe("--ok")}]:[]});
+  zeitgraph(cv,rp,[{fn:p=>zWert(z,p[4]),farbe:farbe("--acc"),breite:2}],
+    {fen:+$("i_fen").value,achse:z.F?" mm":"",minSpan:z.F?0.01:Math.abs(z.dek.faktor)*4||1,
+     baender:z.dek.schaltbit>=0?[{fn:p=>p[3],farbe:farbe("--ok")}]:[]});
+  zeigeImpulse(pts);
 }
-function zeichneKennlinie(aktuell){
-  const [g,W,H]=leinwand($("i_kc")),L=58,R=10,T=10,B=34,pw=W-L-R,ph=H-T-B,pk=ikal.punkte||[];
+function zeichneKennlinie(z,aktuell){
+  const [g,W,H]=leinwand($(z.p+"_kc")),L=58,R=10,T=10,B=34,pw=W-L-R,ph=H-T-B,pk=z.kal.punkte||[],iF=z.F;
   if(!pk.length){g.fillText("Noch keine Kalibrierpunkte.",L,T+20);return}
-  const f1=farbe(iK==="ref"?"--acc":"--acc2"),f2=farbe(iK==="ref"?"--acc2":"--acc"); // Kurve, aktueller Wert
+  const f1=farbe(z.kid==="ref"?"--acc":"--acc2"),f2=farbe(z.kid==="ref"?"--acc2":"--acc"); // Kurve, aktueller Wert
   let x0=Math.min(...pk.map(p=>p.roh)),x1=Math.max(...pk.map(p=>p.roh));if(aktuell!=null){x0=Math.min(x0,aktuell);x1=Math.max(x1,aktuell)}
   if(x1-x0<1e-12){x0-=1;x1+=1}const px=(x1-x0)*.08;x0-=px;x1+=px;
   const kurve=[];if(iF)for(let i=0;i<=120;i++){const r=x0+(x1-x0)*i/120;kurve.push([r,iF(r)])}
@@ -1258,7 +1265,7 @@ function zeichneKennlinie(aktuell){
   for(let i=Math.ceil(y0/sy);i*sy<=y1;i++){const y=Math.round(Y(i*sy))+.5;g.beginPath();g.moveTo(L,y);g.lineTo(W-R,y);g.stroke();g.fillText(dz(i*sy,dy),L-6,y)}
   const sx=nice(x1-x0),dx=Math.min(6,Math.max(0,-Math.floor(Math.log10(sx)+1e-9)));g.textAlign="center";g.textBaseline="top";
   for(let i=Math.ceil(x0/sx);i*sx<=x1;i++)g.fillText(dz(i*sx,dx),X(i*sx),H-B+5);
-  g.fillText("Rohwert"+(dek.einheit?" ("+dek.einheit+")":""),L+pw/2,H-14);
+  g.fillText("Rohwert"+(z.dek.einheit?" ("+z.dek.einheit+")":""),L+pw/2,H-14);
   g.save();g.translate(12,T+ph/2);g.rotate(-Math.PI/2);g.fillText("Abstand mm",0,-4);g.restore();
   if(kurve.length){g.strokeStyle=f1;g.lineWidth=2;g.beginPath();kurve.forEach(([r,v],i)=>i?g.lineTo(X(r),Y(v)):g.moveTo(X(r),Y(v)));g.stroke()}
   g.fillStyle=farbe("--fg");for(const p of pk){g.beginPath();g.arc(X(p.roh),Y(p.mm),3.5,0,7);g.fill()}
@@ -1304,7 +1311,7 @@ async function pollVerb(id){
     if(!ipGeaendert&&document.activeElement!==$("v_ip"))$("v_ip").value=r.master;
     $("v_info").innerHTML=v.verbunden&&inf.productcode?[["Gerät",[inf.vendor,inf.productcode].filter(Boolean).join(" ")],["Seriennummer",inf.serialnumber],["Firmware",inf.swrevision],["Hardware",inf.hwrevision]]
       .map(([a,b])=>`<tr><td class="l" style="color:var(--mut)">${a}</td><td class="l">${esc(b||"–")}</td></tr>`).join(""):"";
-    const nutz={};for(const [k,p] of Object.entries(r.kanal_ports))if(p)(nutz[p]=nutz[p]||[]).push({ind:"Induktiv",ref:"Referenz"}[k]);
+    const nutz={};for(const [k,p] of Object.entries(r.kanal_ports))if(p)(nutz[p]=nutz[p]||[]).push({ind:"Messsensor",ref:"Referenz"}[k]);
     $("v_ports").innerHTML=v.ports.length?v.ports.map(p=>`<tr><td>${p.port}</td><td class="l">${esc(p.modus??"–")}</td><td class="l">${esc(p.status??"–")}</td><td class="l">${esc(p.geraet)}</td><td class="l">${(nutz[p.port]||[]).join(", ")}</td></tr>`).join("")
       :'<tr><td colspan="5" style="text-align:center;color:var(--mut)">'+(v.verbunden?"wird geladen …":"Master nicht verbunden")+"</td></tr>";
     const ll=r.pc_linklocal;
@@ -1324,7 +1331,7 @@ async function pollVerb(id){
   timer=setTimeout(poll,1000);
 }
 
-zeigeDekoder(dek);zeige();
+zeige();
 </script></body></html>
 """
 
@@ -1340,8 +1347,8 @@ if __name__ == "__main__":
         sys.exit(1)
     threading.Thread(target=poll_loop, daemon=True).start()
     print(f"IO-Link Monitor laeuft: {url}   (Master {master.host}, alle {cfg['intervall']}s)")
-    print(f"  Induktiv:   Port {kanaele['ind'].port or 'aus'}  ->  {url}/#ind")
-    print(f"  Referenz:   Port {kanaele['ref'].port or 'aus'}  ->  {url}/#ref")
+    print(f"  Messsensor: Port {kanaele['ind'].port or 'aus'}  ->  {url}")
+    print(f"  Referenz:   Port {kanaele['ref'].port or 'aus'}")
     print("Beenden mit Strg+C")
     if not args.kein_browser:
         threading.Timer(1.0, lambda: webbrowser.open(url)).start()
