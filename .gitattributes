@@ -1,0 +1,4 @@
+# Windows batch files are stored with CRLF and must stay that way (cmd.exe)
+*.bat -text
+*.sh text eol=lf
+*.command text eol=lf

@@ -8,7 +8,7 @@ WEB=8080
 
 cd "$(dirname "$0")" || exit 1
 
-if curl -s -m 2 "http://localhost:$WEB/api/daten?seit=9999999999" >/dev/null 2>&1; then
+if curl -f -s -m 2 "http://localhost:$WEB/api/daten?seit=9999999999" >/dev/null 2>&1; then
   open "http://localhost:$WEB"
   exit 0
 fi

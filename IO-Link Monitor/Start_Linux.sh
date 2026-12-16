@@ -8,7 +8,7 @@ WEB=8080
 cd "$(dirname "$(readlink -f "$0")")" || exit 1
 
 # Laeuft er schon? Dann nur das Dashboard oeffnen.
-if curl -s -m 2 "http://localhost:$WEB/api/daten?seit=9999999999" >/dev/null 2>&1; then
+if curl -f -s -m 2 "http://localhost:$WEB/api/daten?seit=9999999999" >/dev/null 2>&1; then
   xdg-open "http://localhost:$WEB" >/dev/null 2>&1 &
   exit 0
 fi

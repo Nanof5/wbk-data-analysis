@@ -1,0 +1,33 @@
+name: Windows test (IO-Link Monitor)
+on:
+  push:
+    branches: [windows-test]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Test script and batch starter
+        run: python .github/windows_test.py script bat
+      - name: Build the EXE
+        shell: cmd
+        working-directory: IO-Link Monitor
+        run: call Windows_EXE_bauen.bat < NUL
+      - name: Test the EXE
+        run: python .github/windows_test.py exe
+      - uses: actions/upload-artifact@v4
+        if: matrix.python == '3.13'
+        with:
+          name: IO-Link-Monitor-exe
+          path: IO-Link Monitor/IO-Link-Monitor.exe

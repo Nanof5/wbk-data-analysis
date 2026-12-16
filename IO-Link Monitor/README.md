@@ -5,7 +5,7 @@ Ansichten im Dashboard: **Induktiv** (Messsensor und Referenzsensor zusammen: Gr
 Abstandskalibrierung und Dekodierung je Sensor) und **Verbindung** (Master-Status, IP wechseln, Ports, PC-Netzwerk). Startet auch ohne angeschlossenen Master.
 Nur Python-Standardbibliothek, läuft auf Linux, macOS und Windows.
 
-*Stand: 2026-12-09 (Temperatur-Ansicht entfernt, Messsensor und Referenz in einer Ansicht mit zwei Spalten)*
+*Stand: 2026-12-16 (Windows-Stolperstellen behoben; davor 2026-12-09: Temperatur-Ansicht entfernt, Messsensor und Referenz in einer Ansicht mit zwei Spalten)*
 
 ## Ziel und nächste Schritte
 
@@ -46,6 +46,7 @@ IP des Masters unbekannt? Er sendet sie per LLDP: `sudo tcpdump -i <iface> -nn -
 
 - Alle Starter öffnen nur das Dashboard, wenn der Monitor schon läuft.
 - Dashboard: http://localhost:8080 (Induktiv, mit Referenz), …/#verb (Verbindung).
+  Belegt ein anderes Programm den Port 8080, nimmt der Monitor den nächsten freien (bis 8089); die Adresse steht im Konsolenfenster.
 - Startet auch ohne Master; der Master kann später eingesteckt werden, der Monitor verbindet von selbst.
 - Optionen (Starter reichen sie durch): `--master` (überschreibt die IP aus `verbindung.json`), `--induktiv-port`, `--ref-port` (Referenzsensor, 0 = aus), `--intervall`, `--web`, `--max`, `--kein-browser`.
 - Windows: Das Konsolenfenster bleibt offen, solange der Monitor läuft. Schließen beendet ihn.
@@ -173,8 +174,10 @@ Voraussetzungen für die Phasenauswertung:
 - Induktiv- und Referenz-Port stehen in `kalibrierung_induktiv.json`.
 - Browser fragt im Takt der Abtastung inkrementell ab (`/api/daten?k=ind|ref&seit=…`); Graph zeichnet pro Pixelspalte Min/Max.
 - Zwei-Klick-Bestätigung im Knopf, weil `confirm()` im eingebetteten Browser blockiert ist.
-- Bei `sys.frozen` (PyInstaller) liegen die JSON-Dateien neben der `.exe`. Ist der Web-Port belegt, öffnet ein zweiter Start nur das Dashboard (Exit 1).
-- `.bat`-Dateien bewusst nur ASCII + CRLF (cmd-Codepage).
+- Bei `sys.frozen` (PyInstaller) liegen die JSON-Dateien neben der `.exe`. Läuft auf dem Web-Port schon ein Monitor (`monitor_laeuft()`), öffnet ein zweiter Start nur das Dashboard (Exit 1); bei fremden Programmen geht es mit dem nächsten Port weiter.
+- Windows-Besonderheiten: `SO_EXCLUSIVEADDRUSE` statt `SO_REUSEADDR` (sonst könnten zwei Monitore denselben Port belegen);
+  `uhr()` liefert vor Python 3.13 feine Zeitstempel über `perf_counter()`, weil `time.time()` dort nur ca. 16 ms auflösen kann.
+- `.bat`-Dateien bewusst nur ASCII + CRLF (cmd-Codepage); `../.gitattributes` schützt die Zeilenenden.
 
 ## Status
 - Auf Linux getestet (bis 2026-11): Ansichten, CSV, Starter `Start_Linux.sh`, Doppelstart. Die Temperatur-Ansicht (autosen AT001, Kalibrierung, coF) wurde am 2026-12-09 entfernt.
@@ -186,6 +189,8 @@ Voraussetzungen für die Phasenauswertung:
   Speichern über Neustart). **Noch kein induktiver Sensor angeschlossen**; `kalibrierung_induktiv.json` enthält noch keine Kalibrierpunkte.
 - Referenzsensor inkl. eigener Dekodierung/Kalibrierung (2026-11-27, macOS): API, CSV und Oberfläche **nur mit simuliertem
   Master** (lokaler Testserver) getestet, **nicht mit AL1102 und echten Sensoren**.
+- 2026-12-16: Windows-Anpassungen (Doppelstart, Port-Ausweichen, Zeitstempel, Fehlertext 10060, `netsh`-Hinweis) nur unter Linux geprüft
+  (Doppelstart, belegter Port, Uhr mit simulierter Plattform), **nicht auf einem echten Windows-PC**.
 - Ungetestet: `Start_macOS.command` (macOS), `Start_Windows.bat` und `Windows_EXE_bauen.bat` (Windows), echte 2-Punkt-Kalibrierung.
 - Git-Repo ist der übergeordnete Ordner `wbk-data-analysis` (VS Code GitDoc committet beim Speichern).
 

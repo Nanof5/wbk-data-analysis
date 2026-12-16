@@ -10,7 +10,7 @@ title IO-Link Monitor
 set "WEB=8080"
 
 rem --- Laeuft er schon? Dann nur das Dashboard oeffnen.
-curl -s -m 2 -o nul "http://localhost:%WEB%/api/daten?seit=9999999999" >nul 2>&1
+curl -f -s -m 2 -o nul "http://localhost:%WEB%/api/daten?seit=9999999999" >nul 2>&1
 if not errorlevel 1 (
   start "" "http://localhost:%WEB%"
   exit /b 0

@@ -26,6 +26,7 @@ import math
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -85,6 +86,22 @@ vlog = deque(maxlen=100)  # (unix_ts, art: ok|fehler|info, text)
 
 def vlog_add(art, text):
     vlog.append((time.time(), art, text))
+
+
+if sys.platform == "win32" and sys.version_info < (3, 13):
+    # Dort springt time.time() evtl. nur alle ~16 ms weiter - zu grob fuer Messwerte im 60-ms-Takt.
+    # Deshalb: Systemzeit einmal merken und mit perf_counter() fein weiterzaehlen.
+    _uhr_start = time.time() - time.perf_counter()
+
+    def uhr():
+        global _uhr_start
+        t = _uhr_start + time.perf_counter()
+        if abs(time.time() - t) > 1:  # Systemuhr gestellt oder PC war im Standby
+            _uhr_start = time.time() - time.perf_counter()
+            t = _uhr_start + time.perf_counter()
+        return t
+else:
+    uhr = time.time
 
 
 def jetzt_iso():
@@ -304,7 +321,7 @@ master = Master(verb["master"])  # einzige Verbindung zum Master
 def fehlertext(e):
     t = str(e) or e.__class__.__name__
     lt = t.lower()
-    if "timed out" in lt:
+    if "timed out" in lt or "10060" in lt:  # 100xx = Windows-Fehlernummern (Text dort in der Systemsprache)
         return "keine Antwort (Zeitüberschreitung) – Kabel, Strom und IP prüfen"
     if "network is unreachable" in lt or "errno 101" in lt or "10051" in lt or "errno 51" in lt:
         return "Netz nicht erreichbar – der PC hat keine passende IP (169.254.x.x)"
@@ -492,13 +509,13 @@ def poll_loop():
     zeiten = deque(maxlen=50)
     info_t = ip_t = 0.0
     while True:
-        t0 = time.time()
+        t0 = uhr()
         aktiv = [k for k in kanaele.values() if k.port]
         pfade = {k.port: f"/iolinkmaster/port[{k.port}]/iolinkdevice/pdin" for k in aktiv}
         try:
             # ohne aktiven Port trotzdem anfragen, damit die Verbindung ueberwacht wird
             antw = m.request("/getdatamulti", {"datatosend": list(pfade.values()) or ["/deviceinfo/productcode"]})
-            lat = (time.time() - t0) * 1000
+            lat = (uhr() - t0) * 1000
             vstat["latenz_ms"] = round(lat if vstat["latenz_ms"] is None else 0.8 * vstat["latenz_ms"] + 0.2 * lat, 1)
             if verbindung_ok():
                 info_t = 0.0
@@ -557,7 +574,7 @@ def poll_loop():
             ip_t = time.time()
             auto_ip()
         pause = cfg["intervall"] if vstat["verbunden"] else max(cfg["intervall"], 1.0)
-        time.sleep(max(0.0, pause - (time.time() - t0)))
+        time.sleep(max(0.0, pause - (uhr() - t0)))
 
 
 # ---------------------------------------------------------------- CSV
@@ -1340,7 +1357,7 @@ async function pollVerb(id){
     const linux=r.os.startsWith("linux");$("v_pclinux").hidden=!linux;
     if(document.activeElement!==$("v_auto"))$("v_auto").checked=r.auto_ip;
     $("v_pchint").innerHTML=linux?"":r.os==="win32"?
-      'Windows vergibt sie nach ca. 1 min selbst, sonst manuell setzen (z. B. 169.254.33.10, Maske 255.255.0.0).'
+      'Windows vergibt sie nach ca. 1 min selbst, sonst in einer Eingabeaufforderung als Administrator (Adapternamen ggf. anpassen):<br><code>netsh interface ipv4 set address name="Ethernet" static 169.254.33.10 255.255.0.0</code>'
       :'macOS vergibt sie meist selbst, sonst manuell setzen (z. B. 169.254.33.10, Maske 255.255.0.0).';
     $("v_log").innerHTML=r.log.length?r.log.map(([t,a,x])=>`<div><span class="t">${uhr(t)}</span><span class="${a}">${esc(x)}</span></div>`).join(""):'<div class="hint">noch keine Ereignisse</div>';
     $("sline").textContent="Master "+r.master+(inf.productcode&&v.verbunden?" · "+[inf.vendor,inf.productcode].filter(Boolean).join(" "):"");
@@ -1355,16 +1372,53 @@ zeige();
 </script></body></html>
 """
 
-if __name__ == "__main__":
-    url = f"http://localhost:{args.web}"
+class Server(ThreadingHTTPServer):
+    # Unter Windows erlaubt SO_REUSEADDR (Standard bei HTTPServer) zwei Programme auf demselben Port;
+    # ein zweiter Monitor wuerde dann unbemerkt starten und um den Master konkurrieren.
+    allow_reuse_address = sys.platform != "win32"
+
+    def server_bind(self):
+        if sys.platform == "win32":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
+def monitor_laeuft(port):
+    """Antwortet auf diesem Port schon ein IO-Link Monitor (und nicht irgendein anderes Programm)?"""
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
     try:
-        srv = ThreadingHTTPServer(("127.0.0.1", args.web), Handler)
-    except OSError:  # Port belegt -> meist laeuft der Monitor schon (z. B. Doppelklick auf die .exe)
-        print(f"Port {args.web} ist schon belegt - laeuft der Monitor bereits? Oeffne {url}")
-        if not args.kein_browser:
-            webbrowser.open(url)
-        time.sleep(3)
-        sys.exit(1)
+        c.request("GET", "/api/daten?seit=9999999999")
+        d = json.loads(c.getresponse().read())
+        return isinstance(d, dict) and "master_ok" in d
+    except (OSError, http.client.HTTPException, ValueError):
+        return False
+    finally:
+        c.close()
+
+
+def server_starten():
+    """Server auf --web oder, wenn ein anderes Programm (oder Windows) den Port belegt, auf einem der naechsten 9."""
+    fehler = None
+    for port in range(args.web, min(args.web + 10, 65536)):
+        try:
+            return Server(("127.0.0.1", port), Handler)
+        except OSError as e:
+            fehler = e
+        if monitor_laeuft(port):
+            url = f"http://localhost:{port}"
+            print(f"Der Monitor laeuft bereits. Oeffne {url}")
+            if not args.kein_browser:
+                webbrowser.open(url)
+            time.sleep(3)
+            sys.exit(1)
+        print(f"Port {port} ist nicht verfuegbar ({fehler}) - versuche den naechsten.")
+    print("Kein freier Port gefunden. Anderen Port waehlen, z. B.: --web 9000")
+    sys.exit(1)
+
+
+if __name__ == "__main__":
+    srv = server_starten()
+    url = f"http://localhost:{srv.server_port}"
     threading.Thread(target=poll_loop, daemon=True).start()
     print(f"IO-Link Monitor laeuft: {url}   (Master {master.host}, alle {cfg['intervall']}s)")
     print(f"  Messsensor: Port {kanaele['ind'].port or 'aus'}  ->  {url}")
