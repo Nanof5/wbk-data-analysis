@@ -18,6 +18,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
+      - name: Free port 80 for the simulated master (IIS on the runner)
+        shell: pwsh
+        run: |
+          Stop-Service W3SVC -Force -ErrorAction SilentlyContinue
+          net stop http /y
+          Get-NetTCPConnection -LocalPort 80 -State Listen -ErrorAction SilentlyContinue
+          exit 0
       - name: Test script and batch starter
         run: python .github/windows_test.py script bat
       - name: Build the EXE
