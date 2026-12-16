@@ -189,9 +189,11 @@ Voraussetzungen für die Phasenauswertung:
   Speichern über Neustart). **Noch kein induktiver Sensor angeschlossen**; `kalibrierung_induktiv.json` enthält noch keine Kalibrierpunkte.
 - Referenzsensor inkl. eigener Dekodierung/Kalibrierung (2026-11-27, macOS): API, CSV und Oberfläche **nur mit simuliertem
   Master** (lokaler Testserver) getestet, **nicht mit AL1102 und echten Sensoren**.
-- 2026-12-16: Windows-Anpassungen (Doppelstart, Port-Ausweichen, Zeitstempel, Fehlertext 10060, `netsh`-Hinweis) nur unter Linux geprüft
-  (Doppelstart, belegter Port, Uhr mit simulierter Plattform), **nicht auf einem echten Windows-PC**.
-- Ungetestet: `Start_macOS.command` (macOS), `Start_Windows.bat` und `Windows_EXE_bauen.bat` (Windows), echte 2-Punkt-Kalibrierung.
+- 2026-12-16: Windows-Anpassungen (Doppelstart, Port-Ausweichen, Zeitstempel, Fehlertext 10060, `netsh`-Hinweis). Auf Windows per
+  GitHub Actions (`windows-latest`) mit **simuliertem Master** geprüft: Skript (Python 3.12 und 3.13), `Start_Windows.bat`,
+  `Windows_EXE_bauen.bat` und die fertige `.exe` – jeweils Messwerte (~16,6/s), CSV, Doppelstart, belegter Port.
+  Wiederholen: Workflow `../.github/workflows/windows-test.yml` (Push auf Branch `windows-test`), Testskript `../.github/windows_test.py`.
+- Ungetestet: Windows mit echtem AL1102 (auch automatische 169.254-Adresse und SmartScreen), `Start_macOS.command` (macOS), echte 2-Punkt-Kalibrierung.
 - Git-Repo ist der übergeordnete Ordner `wbk-data-analysis` (VS Code GitDoc committet beim Speichern).
 
 ## Arbeitsweise (für Claude)
